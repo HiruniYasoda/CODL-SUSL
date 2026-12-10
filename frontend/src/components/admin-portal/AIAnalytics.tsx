@@ -58,7 +58,7 @@ export const AIAnalytics: React.FC = () => {
     const [studentCount, setStudentCount] = useState<number>(0);
     const [industryCount, setIndustryCount] = useState<number>(0);
 
-    const pollingIntervalRef = React.useRef<NodeJS.Timeout | null>(null);
+    const pollingIntervalRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
 
     const [toasts, setToasts] = useState<{ id: number; message: string; type: 'success' | 'error' | 'info' }[]>([]);
     const toastIdRef = React.useRef(0);
