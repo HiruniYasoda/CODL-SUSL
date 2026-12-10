@@ -30,6 +30,9 @@ Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middle
 
 // Public: Available courses for applicants (with batches)
 Route::get('/public/courses', [CourseController::class, 'publicIndex']);
+Route::post('/public/course-applications', [CourseApplicationController::class, 'store'])->middleware('throttle:submissions');
+Route::post('/public/course-applications/check-nic', [CourseApplicationController::class, 'checkNic'])->middleware('throttle:api');
+Route::post('/public/course-applications/track', [CourseApplicationController::class, 'trackByNic'])->middleware('throttle:login');
 Route::get('/admin/system-settings', [SystemSettingController::class, 'getSettings']);
 Route::post('/public/surveys', [AIAnalyticsController::class, 'storeSurvey'])->middleware('throttle:submissions'); // Public survey submission
 Route::post('/student-interests', [StudentInterestController::class, 'store'])->middleware('throttle:submissions');
@@ -83,6 +86,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/admin/ai-analytics/common/overview', [AIAnalyticsController::class, 'getCommonOverview']);
         Route::get('/admin/ai-analytics/common/drilldown', [AIAnalyticsController::class, 'getCommonDrilldown']);
         Route::post('/admin/ai-analytics/sync-sheet', [AIAnalyticsController::class, 'syncGoogleSheet']);
+        Route::get('/admin/ai-analytics/sync-status', [AIAnalyticsController::class, 'getSyncStatus']);
         Route::get('/admin/ai-analytics/{courseId}/overview', [AIAnalyticsController::class, 'getOverview']);
         Route::get('/admin/ai-analytics/{courseId}/student-demand', [AIAnalyticsController::class, 'getStudentInterest']);
         Route::get('/admin/ai-analytics/{courseId}/industry-demand', [AIAnalyticsController::class, 'getIndustryGap']);
@@ -116,6 +120,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/users', [UserController::class, 'store']);
         Route::put('/users/{id}', [UserController::class, 'update']);
         Route::post('/users/{id}/reset-password', [UserController::class, 'resetPassword']);
+        Route::post('/users/bulk-delete', [UserController::class, 'bulkDestroy']);
         Route::delete('/users/{id}', [UserController::class, 'destroy']);
     });
 

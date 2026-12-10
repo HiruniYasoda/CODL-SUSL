@@ -26,6 +26,7 @@ export const NewCourseApplication: React.FC = () => {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState<string | null>(null);
     const [realCourses, setRealCourses] = useState<Course[]>([]);
+    const [isLoadingCourses, setIsLoadingCourses] = useState(true);
     const [selectedBatch, setSelectedBatch] = useState<any>(null);
     const [myApplications, setMyApplications] = useState<any[]>([]);
     const [isAgreed, setIsAgreed] = useState(false);
@@ -34,10 +35,11 @@ export const NewCourseApplication: React.FC = () => {
         setIsAgreed(false);
     }, [selectedCourse]);
 
-    const isStudentLayout = !window.location.pathname.includes('/applicant-dashboard');
-    const hasGlobalApplication = outletContext?.hasApplication !== undefined
+    const isAuthenticated = Boolean(sessionStorage.getItem('token') && sessionStorage.getItem('user'));
+    const isStudentLayout = isAuthenticated && !window.location.pathname.includes('/applicant-dashboard') && !window.location.pathname.includes('/apply');
+    const hasGlobalApplication = isAuthenticated && (outletContext?.hasApplication !== undefined
         ? outletContext.hasApplication
-        : myApplications.some(app => ['pending', 'approved'].includes(app.status));
+        : myApplications.some(app => ['pending', 'approved'].includes(app.status)));
 
     const hasAppliedForCourse = (courseId: string) => {
         return myApplications.some(app =>
@@ -130,12 +132,15 @@ export const NewCourseApplication: React.FC = () => {
                 setRealCourses(mapped);
             } catch (err) {
                 console.error('Failed to fetch real courses:', err);
+            } finally {
+                setIsLoadingCourses(false);
             }
         };
         fetchCourses();
     }, []);
 
     React.useEffect(() => {
+        if (!isAuthenticated) return;
         const fetchMyApplications = async () => {
             try {
                 const apps = await courseApplicationService.getMyApplications();
@@ -145,7 +150,7 @@ export const NewCourseApplication: React.FC = () => {
             }
         };
         fetchMyApplications();
-    }, []);
+    }, [isAuthenticated]);
 
     const [olSubjects, setOlSubjects] = useState<any[]>([]);
     const addOlSubject = () => { if (olSubjects.length < 10) setOlSubjects([...olSubjects, { subject: '', grade: '' }]) };
@@ -235,7 +240,9 @@ export const NewCourseApplication: React.FC = () => {
                 other_qualifications: formData.otherQualifications
             };
 
-            await courseApplicationService.create(payload);
+            const createdApp = isAuthenticated
+                ? await courseApplicationService.create(payload)
+                : await courseApplicationService.createPublic(payload);
             toast.success("Application submitted successfully!");
 
 
@@ -246,7 +253,16 @@ export const NewCourseApplication: React.FC = () => {
             const storedUser = sessionStorage.getItem('user');
             const userObj = storedUser ? JSON.parse(storedUser) : null;
 
-            if (userObj && userObj.role === 'applicant') {
+            if (!isAuthenticated) {
+                sessionStorage.setItem('trackedNic', formData.nic.trim());
+                navigate('/track-application', {
+                    state: {
+                        nic: formData.nic.trim(),
+                        application: createdApp,
+                        justSubmitted: true
+                    }
+                });
+            } else if (userObj && userObj.role === 'applicant') {
                 navigate('/applicant-dashboard/track-status');
             } else if (window.location.pathname.includes('/applicant-dashboard')) {
                 navigate('/applicant-dashboard/track-status');
@@ -330,8 +346,6 @@ export const NewCourseApplication: React.FC = () => {
                     </div>
                 ) : (
                     <div className="registration-form-card">
-                        <h3 className="form-section-head">Course Registration Form</h3>
-
                         {submitError && (
                             <div style={{ backgroundColor: '#FEE2E2', color: '#DC2626', padding: '16px', borderRadius: '8px', marginBottom: '24px', border: '1px solid #FECDD3', display: 'flex', alignItems: 'center', gap: '8px' }}>
                                 <ShieldCheck size={20} />
@@ -589,7 +603,7 @@ export const NewCourseApplication: React.FC = () => {
 
     return (
         <div className="new-prog-container">
-            <button className="back-btn" onClick={() => navigate(isStudentLayout ? '/dashboard' : '/applicant-dashboard')} style={{ marginBottom: '24px' }}>
+            <button className="back-btn" onClick={() => navigate(isStudentLayout ? '/dashboard' : (isAuthenticated ? '/applicant-dashboard' : '/login'))} style={{ marginBottom: '24px' }}>
                 <ArrowLeft size={18} /> Back
             </button>
             <div style={{ marginBottom: '32px' }}>
@@ -644,7 +658,11 @@ export const NewCourseApplication: React.FC = () => {
             </div>
 
             <div className="programs-grid">
-                {filteredPrograms.length > 0 ? (
+                {isLoadingCourses ? (
+                    <div className="no-programs-alert">
+                        <p>Loading available programs...</p>
+                    </div>
+                ) : filteredPrograms.length > 0 ? (
                     filteredPrograms.map(prog => (
                         <div className="course-card" key={prog.id}>
                             <div className="card-top-row">

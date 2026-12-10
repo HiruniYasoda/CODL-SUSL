@@ -1,13 +1,14 @@
 import { useEffect, useState, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ContentLoader } from './components/common/ContentLoader';
-import { Monitor, MapPin, Phone, Mail } from 'lucide-react';
+import { Monitor, MapPin, Phone, Mail, GraduationCap, FileSearch } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 import { Sidebar } from './components/student-portal/Sidebar';
 import { SupportBubble } from './components/student-portal/SupportBubble';
 import { AdminSidebar } from './components/admin-portal/AdminSidebar';
 import './components/auth/LoginPortal.css';
+import './components/student-portal/ApplicantDashboard.css';
 
 // Eagerly load core student pages & auth views
 import { LoginPortal } from './components/auth/LoginPortal';
@@ -317,12 +318,48 @@ const AuthLayout = () => {
               <p className="mobile-branding-university">{branding.university}</p>
             </div>
           </div>
+          {(location.pathname === '/login' || location.pathname === '/staff/login') && (
+            <div className="mobile-welcome-header">
+              <h2 className="mobile-welcome-title">Welcome to CODL</h2>
+              <p className="mobile-welcome-subtitle">
+                {location.pathname === '/staff/login'
+                  ? 'Administrative & Staff Workspace Login'
+                  : 'Please select your relevant portal to continue'}
+              </p>
+            </div>
+          )}
         </div>
 
         <Suspense fallback={<ContentLoader />}>
           <Outlet context={{ branding }} />
         </Suspense>
       </div>
+    </div>
+  );
+};
+
+const PublicApplicantLayout = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isTrackPage = location.pathname.startsWith('/track-application');
+
+  return (
+    <div className="applicant-workspace-container">
+      <header className="workspace-header">
+        <div className="header-brand" style={{ cursor: 'pointer' }} onClick={() => navigate('/login')}>
+          <div className="brand-icon">
+            {isTrackPage ? <FileSearch size={24} /> : <GraduationCap size={24} />}
+          </div>
+          <h2>{isTrackPage ? 'Track Application' : 'Applicant Workspace'}</h2>
+        </div>
+      </header>
+
+      <main className="workspace-main">
+        <Suspense fallback={<ContentLoader />}>
+          <Outlet />
+        </Suspense>
+      </main>
+      <SupportBubble />
     </div>
   );
 };
@@ -422,6 +459,19 @@ function App() {
           <Route path="/industry-analysis" element={<IndustryAnalysisForm />} />
           <Route path="/help-center" element={<HelpCenter />} />
           <Route path="/help-center/:guideId" element={<HelpCenter />} />
+
+          {/* Public New Applicant & NIC Status Tracking Routes */}
+          <Route element={<PublicApplicantLayout />}>
+            <Route path="/apply" element={<NewCourseApplication />} />
+            <Route
+              path="/track-application"
+              element={
+                <div className="applicant-app-container">
+                  <ApplicantTrackStatus />
+                </div>
+              }
+            />
+          </Route>
 
           { }
           <Route

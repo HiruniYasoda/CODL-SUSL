@@ -107,40 +107,97 @@ class UserController extends Controller
         return response()->json($user);
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $user = User::findOrFail($id);
+        $authUser = $request->user();
+
+        if ($user->role === 'super_admin') {
+            return response()->json(['message' => 'Super Administrators cannot be deleted.'], 403);
+        }
+
+        if ($authUser && (int) $user->id === (int) $authUser->id) {
+            return response()->json(['message' => 'You cannot delete your own account.'], 422);
+        }
 
         \Illuminate\Support\Facades\DB::transaction(function () use ($user) {
-            // Detach user courses
-            $user->courses()->detach();
-
-            // Delete associated application records
-            \App\Models\CourseApplication::where('user_id', $user->id)
-                ->orWhere('applicant_email', $user->email)
-                ->delete();
-
-            // Delete exam, letter, postponement, and reattempt requests
-            \App\Models\ExamApplication::where('user_id', $user->id)->delete();
-            \App\Models\LetterRequest::where('user_id', $user->id)->delete();
-            \App\Models\PostponementRequest::where('user_id', $user->id)->delete();
-            \App\Models\ReattemptRequest::where('user_id', $user->id)->delete();
-
-            // Delete student grades and activity logs
-            \App\Models\StudentGrade::where('user_id', $user->id)->delete();
-            \App\Models\ActivityLog::where('user_id', $user->id)->delete();
-
-            // Delete student interests and surveys
-            \App\Models\StudentInterest::where('email', $user->email)->delete();
-            \Illuminate\Support\Facades\DB::table('student_surveys')
-                ->where('email', $user->email)
-                ->delete();
-
-            // Delete the user record
-            $user->delete();
+            $this->deleteUserWithRelations($user);
         });
 
         return response()->json(['message' => 'User deleted successfully']);
+    }
+
+    public function bulkDestroy(Request $request)
+    {
+        $validated = $request->validate([
+            'ids' => 'required|array|min:1',
+            'ids.*' => 'integer|exists:users,id',
+        ]);
+
+        $authUser = $request->user();
+        $requestedIds = array_values(array_unique(array_map('intval', $validated['ids'])));
+        $users = User::whereIn('id', $requestedIds)->get();
+
+        $deletable = $users->filter(function (User $user) use ($authUser) {
+            if ($user->role === 'super_admin') {
+                return false;
+            }
+            if ($authUser && (int) $user->id === (int) $authUser->id) {
+                return false;
+            }
+            return true;
+        })->values();
+
+        if ($deletable->isEmpty()) {
+            return response()->json([
+                'message' => 'None of the selected accounts can be deleted (Super Administrators and your own account are protected).',
+            ], 422);
+        }
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($deletable) {
+            foreach ($deletable as $user) {
+                $this->deleteUserWithRelations($user);
+            }
+        });
+
+        $deletedIds = $deletable->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $skippedCount = count($requestedIds) - count($deletedIds);
+
+        return response()->json([
+            'message' => count($deletedIds) . ' user(s) deleted successfully.',
+            'deleted_ids' => $deletedIds,
+            'skipped_count' => $skippedCount,
+        ]);
+    }
+
+    private function deleteUserWithRelations(User $user): void
+    {
+        // Detach user courses
+        $user->courses()->detach();
+
+        // Delete associated application records
+        \App\Models\CourseApplication::where('user_id', $user->id)
+            ->orWhere('applicant_email', $user->email)
+            ->delete();
+
+        // Delete exam, letter, postponement, and reattempt requests
+        \App\Models\ExamApplication::where('user_id', $user->id)->delete();
+        \App\Models\LetterRequest::where('user_id', $user->id)->delete();
+        \App\Models\PostponementRequest::where('user_id', $user->id)->delete();
+        \App\Models\ReattemptRequest::where('user_id', $user->id)->delete();
+
+        // Delete student grades and activity logs
+        \App\Models\StudentGrade::where('user_id', $user->id)->delete();
+        \App\Models\ActivityLog::where('user_id', $user->id)->delete();
+
+        // Delete student interests and surveys
+        \App\Models\StudentInterest::where('email', $user->email)->delete();
+        \Illuminate\Support\Facades\DB::table('student_surveys')
+            ->where('email', $user->email)
+            ->delete();
+
+        // Delete the user record
+        $user->delete();
     }
 
     public function getStudentCourses(Request $request)

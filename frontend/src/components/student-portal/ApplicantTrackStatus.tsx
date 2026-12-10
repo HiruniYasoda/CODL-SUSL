@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, Clock, ShieldAlert, CheckCircle2, ArrowLeft, XCircle } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { FileText, Clock, ShieldAlert, CheckCircle2, ArrowLeft, XCircle, Search, FileSearch } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { ContentLoader } from '../common/ContentLoader';
 import { courseApplicationService } from '../../services/apiService';
 import { toast } from '../../utils/toast';
@@ -8,8 +8,17 @@ import './ApplicantDashboard.css';
 
 export const ApplicantTrackStatus: React.FC = () => {
     const navigate = useNavigate();
-    const [application, setApplication] = useState<any>(null);
-    const [isLoading, setIsLoading] = useState(true);
+    const location = useLocation();
+    const locationState = (location.state as { nic?: string; application?: any; justSubmitted?: boolean } | null) || null;
+    const isAuthenticated = Boolean(sessionStorage.getItem('token') && sessionStorage.getItem('user'));
+    const [applications, setApplications] = useState<any[]>(
+        locationState?.application ? [locationState.application] : []
+    );
+    const [application, setApplication] = useState<any>(locationState?.application || null);
+    const [nicInput, setNicInput] = useState<string>(locationState?.nic || sessionStorage.getItem('trackedNic') || '');
+    const [lookupError, setLookupError] = useState<string>('');
+    const [isSearching, setIsSearching] = useState<boolean>(false);
+    const [isLoading, setIsLoading] = useState(!locationState?.application);
 
     const handleDownloadApplication = async (app: any) => {
         if (!app) return;
@@ -326,12 +335,59 @@ export const ApplicantTrackStatus: React.FC = () => {
         }
     };
 
+    const fetchByNic = async (nic: string) => {
+        const trimmed = nic.trim();
+        if (!trimmed) {
+            setLookupError('Please enter your NIC number.');
+            return;
+        }
+        setIsSearching(true);
+        setLookupError('');
+        try {
+            const data = await courseApplicationService.trackByNic(trimmed);
+            if (data?.application) {
+                sessionStorage.setItem('trackedNic', trimmed);
+                const list = Array.isArray(data.applications) && data.applications.length > 0
+                    ? data.applications
+                    : [data.application];
+                setApplications(list);
+                setApplication(data.application);
+            } else {
+                setApplications([]);
+                setApplication(null);
+                setLookupError('No application found for the provided NIC number.');
+            }
+        } catch (error: any) {
+            setApplications([]);
+            setApplication(null);
+            setLookupError(error.response?.data?.message || 'No application found for the provided NIC number.');
+        } finally {
+            setIsSearching(false);
+            setIsLoading(false);
+        }
+    };
+
     useEffect(() => {
+        if (locationState?.application) {
+            setIsLoading(false);
+            return;
+        }
+
+        const initialNic = locationState?.nic || sessionStorage.getItem('trackedNic');
+        if (!isAuthenticated) {
+            if (initialNic) {
+                fetchByNic(initialNic);
+            } else {
+                setIsLoading(false);
+            }
+            return;
+        }
+
         const fetchApplication = async () => {
             try {
                 const apps = await courseApplicationService.getMyApplications();
                 if (apps && apps.length > 0) {
-
+                    setApplications(apps);
                     setApplication(apps[0]);
                 }
             } catch (error) {
@@ -347,34 +403,93 @@ export const ApplicantTrackStatus: React.FC = () => {
         return <ContentLoader />;
     }
 
+    const renderNicLookupBar = () => (
+        <div className="nic-lookup-bar">
+            <form
+                className="nic-lookup-form"
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    fetchByNic(nicInput);
+                }}
+            >
+                <div className="nic-lookup-heading">
+                    <h3>Check Application Status</h3>
+                    <p>Enter your NIC number to view your status</p>
+                </div>
+                <div className="nic-lookup-controls">
+                    <div className="nic-input-wrapper">
+                        <Search size={18} className="nic-input-icon" />
+                        <input
+                            type="text"
+                            value={nicInput}
+                            onChange={(e) => setNicInput(e.target.value)}
+                            placeholder="Enter NIC (e.g. 200012345678 or 991234567V)"
+                            required
+                        />
+                    </div>
+                    <button type="submit" className="btn-primary nic-lookup-btn" disabled={isSearching}>
+                        <Search size={17} />
+                        {isSearching ? 'Checking...' : 'Check Status'}
+                    </button>
+                </div>
+            </form>
+        </div>
+    );
+
     if (!application) {
         return (
             <div className="applicant-view-container">
-                <button className="back-btn" onClick={() => navigate('/applicant-dashboard')}>
+                <button className="back-btn" onClick={() => navigate(isAuthenticated ? '/applicant-dashboard' : '/login')}>
                     <ArrowLeft size={18} /> Back
                 </button>
-                <div className="welcome-banner-applicant" style={{ marginTop: '20px' }}>
-                    <h1>No Active Application Found</h1>
-                    <p>You haven't submitted any course applications yet.</p>
-                </div>
+
+                {isAuthenticated ? (
+                    <div className="welcome-banner-applicant" style={{ marginTop: '20px' }}>
+                        <h1>No Active Application Found</h1>
+                        <p>You haven't submitted any course applications yet.</p>
+                    </div>
+                ) : (
+                    <>
+                        {renderNicLookupBar()}
+                        {lookupError && (
+                            <div className="nic-not-found-state">
+                                <div className="nic-not-found-icon">
+                                    <FileSearch size={28} />
+                                </div>
+                                <h3>No Application Found</h3>
+                                <p className="nic-not-found-msg">{lookupError}</p>
+                            </div>
+                        )}
+                    </>
+                )}
             </div>
         );
     }
 
+    const getAppStatusMeta = (app: any) => {
+        const level = app?.approval_level || 0;
+        const rejected = app?.status === 'rejected';
+        if (rejected) {
+            return {
+                text: 'Rejected',
+                style: { backgroundColor: '#FEE2E2', color: '#DC2626', borderColor: '#FECDD3' }
+            };
+        }
+        if (level === 3 || app?.status === 'approved') {
+            return {
+                text: 'Approved',
+                style: { backgroundColor: '#DCFCE7', color: '#16A34A', borderColor: '#BBF7D0' }
+            };
+        }
+        return {
+            text: 'In Review',
+            style: { backgroundColor: '#FEF9C3', color: '#CA8A04', borderColor: '#FEF08A' }
+        };
+    };
+
     const approvalLevel = application.approval_level || 0;
     const isRejected = application.status === 'rejected';
-
-    const getStatusText = () => {
-        if (isRejected) return 'Rejected';
-        if (approvalLevel === 3) return 'Approved';
-        return 'In Review';
-    };
-
-    const getStatusStyle = () => {
-        if (isRejected) return { backgroundColor: '#FEE2E2', color: '#DC2626', borderColor: '#FECDD3' };
-        if (approvalLevel === 3) return { backgroundColor: '#DCFCE7', color: '#16A34A', borderColor: '#BBF7D0' };
-        return { backgroundColor: '#FEF9C3', color: '#CA8A04', borderColor: '#FEF08A' };
-    };
+    const activeStatusMeta = getAppStatusMeta(application);
 
     const steps = [
         {
@@ -420,20 +535,98 @@ export const ApplicantTrackStatus: React.FC = () => {
 
     return (
         <div className="applicant-view-container">
-            <button className="back-btn" onClick={() => navigate('/applicant-dashboard')}>
+            <button className="back-btn" onClick={() => navigate(isAuthenticated ? '/applicant-dashboard' : '/login')}>
                 <ArrowLeft size={18} /> Back
             </button>
-            <div className="welcome-banner-applicant">
-                <h1>Track Application Status</h1>
-                <p>Monitor the progress of your application and see what's coming next.</p>
-            </div>
+            {!isAuthenticated && renderNicLookupBar()}
+            {locationState?.justSubmitted && (
+                <div style={{
+                    marginTop: '16px',
+                    marginBottom: '20px',
+                    padding: '14px 18px',
+                    backgroundColor: '#ECFDF5',
+                    border: '1px solid #A7F3D0',
+                    borderRadius: '10px',
+                    color: '#065F46',
+                    fontSize: '14px',
+                    fontWeight: 500
+                }}>
+                    Your application has been submitted! You can return to the login portal anytime and check your status using your NIC number (<strong>{application.applicant_nic}</strong>).
+                </div>
+            )}
+
+            {applications.length > 0 && (
+                <div className="card-box applicant-list-card">
+                    <div className="applicant-list-header">
+                        <div>
+                            <h3 className="section-title" style={{ fontSize: '20px' }}>
+                                Submitted Applications ({applications.length})
+                            </h3>
+                            <p className="applicant-list-subtitle">
+                                Select an application from the list below to view its progress and details.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="applicant-list-table-wrapper">
+                        <table className="applicant-list-table">
+                            <thead>
+                                <tr>
+                                    <th>Application ID</th>
+                                    <th>Course</th>
+                                    <th>Batch</th>
+                                    <th>Submitted Date</th>
+                                    <th>Status</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {applications.map((appItem: any) => {
+                                    const isSelected = appItem.id === application.id;
+                                    const statusMeta = getAppStatusMeta(appItem);
+                                    const itemAppId = `APP-${new Date(appItem.created_at).getFullYear()}-${String(appItem.id).padStart(4, '0')}`;
+                                    return (
+                                        <tr
+                                            key={appItem.id}
+                                            className={isSelected ? 'selected-app-row' : ''}
+                                            onClick={() => setApplication(appItem)}
+                                        >
+                                            <td className="app-id-cell">{itemAppId}</td>
+                                            <td className="app-course-cell">{appItem.course?.title || 'Unknown Course'}</td>
+                                            <td>{appItem.batch?.name || 'N/A'}</td>
+                                            <td>{new Date(appItem.created_at).toLocaleDateString()}</td>
+                                            <td>
+                                                <span className="status-badge-inline applicant-table-badge" style={statusMeta.style}>
+                                                    {statusMeta.text}
+                                                </span>
+                                            </td>
+                                            <td style={{ textAlign: 'right' }}>
+                                                <button
+                                                    type="button"
+                                                    className={`applicant-select-btn ${isSelected ? 'active' : ''}`}
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setApplication(appItem);
+                                                    }}
+                                                >
+                                                    {isSelected ? 'Selected' : 'View Status'}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
 
             <div className="content-grid">
                 { }
                 <div className="tracking-section card-box">
                     <div className="section-header">
                         <h3 className="section-title">Application Status</h3>
-                        <span className="status-badge-inline" style={getStatusStyle()}>{getStatusText()}</span>
+                        <span className="status-badge-inline" style={activeStatusMeta.style}>{activeStatusMeta.text}</span>
                     </div>
 
                     <div className="application-info-box">

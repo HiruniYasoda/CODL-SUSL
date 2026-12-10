@@ -163,6 +163,12 @@ export const userService = {
         const response = await api.delete(`/users/${id}`);
         return response.data;
     },
+    bulkDelete: async (ids: string[]) => {
+        const response = await api.post('/users/bulk-delete', {
+            ids: ids.map(id => Number(id))
+        });
+        return response.data;
+    },
     searchStudents: async (query: string) => {
         const response = await api.get('/admin/track-students/search', { params: { q: query } });
         return response.data;
@@ -304,6 +310,18 @@ export const courseApplicationService = {
     },
     create: async (data: any) => {
         const response = await api.post('/course-applications', data);
+        return response.data;
+    },
+    createPublic: async (data: any) => {
+        const response = await api.post('/public/course-applications', data);
+        return response.data;
+    },
+    trackByNic: async (nic: string) => {
+        const response = await api.post('/public/course-applications/track', { nic });
+        return response.data;
+    },
+    checkNicPublic: async (nic: string) => {
+        const response = await api.post('/public/course-applications/check-nic', { nic });
         return response.data;
     },
     approve: async (id: string, data?: { comment?: string; documents_verified?: any; group?: string | null }) => {
@@ -668,6 +686,10 @@ export const aiAnalyticsService = {
         const response = await api.post('/admin/ai-analytics/sync-sheet', data || {}, {
             timeout: 300000 
         });
+        return response.data;
+    },
+    getSyncStatus: async () => {
+        const response = await api.get('/admin/ai-analytics/sync-status');
         return response.data;
     },
     getGeographyData: async () => {

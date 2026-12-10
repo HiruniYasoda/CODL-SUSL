@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, Outlet, Navigate } from 'react-router-dom';
-import { LogOut, LayoutGrid, Clock, Library } from 'lucide-react';
+import { LogOut, GraduationCap, Clock, Library } from 'lucide-react';
 import { SignOutModal } from '../auth/SignOutModal';
 import { authService, courseApplicationService } from '../../services/apiService';
 import { SupportBubble } from './SupportBubble';
@@ -67,7 +67,7 @@ export const ApplicantDashboard: React.FC = () => {
             <header className="workspace-header">
                 <div className="header-brand">
                     <div className="brand-icon">
-                        <LayoutGrid size={24} />
+                        <GraduationCap size={24} />
                     </div>
                     <h2>Applicant Workspace</h2>
                 </div>

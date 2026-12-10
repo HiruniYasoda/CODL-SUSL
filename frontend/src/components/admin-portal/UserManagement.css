@@ -162,6 +162,127 @@
 .um-table-header {
     padding: 18px 24px;
     border-bottom: 1px solid #F1F5F9;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.um-bulk-actions-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    padding: 6px 12px;
+    border-radius: 12px;
+}
+
+.um-bulk-selected-count {
+    font-size: 13px;
+    font-weight: 600;
+    color: #991B1B;
+}
+
+.um-bulk-clear-btn {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    color: #475569;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.um-bulk-clear-btn:hover:not(:disabled) {
+    background: #F8FAFC;
+    color: #0F172A;
+}
+
+.um-bulk-delete-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: linear-gradient(135deg, #EF4444, #DC2626);
+    color: #FFFFFF;
+    border: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(239, 68, 68, 0.25);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.um-bulk-delete-btn:hover:not(:disabled) {
+    opacity: 0.95;
+    transform: translateY(-1px);
+}
+
+.um-bulk-delete-btn:disabled,
+.um-bulk-clear-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.um-checkbox-col {
+    width: 44px;
+    text-align: center !important;
+    padding-left: 18px !important;
+    padding-right: 8px !important;
+}
+
+.um-checkbox {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--primary-color);
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.um-checkbox:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.um-row-selected {
+    background: #F5F3FF !important;
+}
+
+.um-bulk-delete-list {
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-right: 4px;
+}
+
+.um-bulk-delete-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: #FFFFFF;
+    border: 1px solid #FECACA;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 13px;
+    color: #1E293B;
+}
+
+.um-bulk-delete-role {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #991B1B;
+    background: #FEE2E2;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
 }
 
 .um-table-header h3 {

@@ -111,10 +111,12 @@ class CourseApplicationController extends Controller
             'other_qualifications' => 'nullable|string',
         ]);
 
-        $userId = $request->user() ? $request->user()->id : null;
+        $validated['applicant_nic'] = strtoupper(trim($validated['applicant_nic']));
+        $user = $request->user('sanctum') ?? $request->user();
+        $userId = $user ? $user->id : null;
 
 
-        $existingUser = User::where('nic', $validated['applicant_nic'])
+        $existingUser = User::whereRaw('LOWER(nic) = ?', [strtolower($validated['applicant_nic'])])
             ->where('role', 'student')
             ->when($userId, function ($q) use ($userId) {
                 return $q->where('id', '!=', $userId);
@@ -128,8 +130,21 @@ class CourseApplicationController extends Controller
             ], 422);
         }
 
+        if (!$userId) {
+            $existingEmailUser = User::where('email', $validated['applicant_email'])
+                ->where('role', '!=', 'applicant')
+                ->first();
 
-        $existingApp = CourseApplication::where('applicant_nic', $validated['applicant_nic'])
+            if ($existingEmailUser) {
+                return response()->json([
+                    'message' => 'This email address is already associated with an existing account. Please log in to apply.',
+                    'field' => 'applicant_email'
+                ], 422);
+            }
+        }
+
+
+        $existingApp = CourseApplication::whereRaw('LOWER(applicant_nic) = ?', [strtolower($validated['applicant_nic'])])
             ->whereIn('status', ['pending', 'approved'])
             ->when($userId, function ($q) use ($userId) {
                 return $q->where('user_id', '!=', $userId);
@@ -158,7 +173,7 @@ class CourseApplicationController extends Controller
         }
 
         $isNewApplicant = true;
-        if ($request->user() && $request->user()->role === 'student') {
+        if ($user && $user->role === 'student') {
             $isNewApplicant = false;
         }
 
@@ -181,13 +196,14 @@ class CourseApplicationController extends Controller
      
     public function checkNic(Request $request)
     {
-        $request->validate(['nic' => 'required|string']);
+        $request->validate(['nic' => 'required|string|max:20']);
+        $nic = strtolower(trim($request->nic));
 
-        $existsInUsers = User::where('nic', $request->nic)
+        $existsInUsers = User::whereRaw('LOWER(nic) = ?', [$nic])
             ->where('role', 'student')
             ->exists();
 
-        $existsInApps = CourseApplication::where('applicant_nic', $request->nic)
+        $existsInApps = CourseApplication::whereRaw('LOWER(applicant_nic) = ?', [$nic])
             ->whereIn('status', ['pending', 'approved'])
             ->exists();
 
@@ -196,6 +212,34 @@ class CourseApplicationController extends Controller
             'message' => ($existsInUsers || $existsInApps)
                 ? 'This NIC is already in use.'
                 : 'NIC is available.'
+        ]);
+    }
+
+    /**
+     * Publicly look up course application status by NIC number.
+     */
+    public function trackByNic(Request $request)
+    {
+        $request->validate([
+            'nic' => 'required|string|max:20',
+        ]);
+
+        $nic = strtolower(trim($request->input('nic')));
+
+        $applications = CourseApplication::with(['course', 'batch'])
+            ->whereRaw('LOWER(applicant_nic) = ?', [$nic])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        if ($applications->isEmpty()) {
+            return response()->json([
+                'message' => 'No application found for the provided NIC number.'
+            ], 404);
+        }
+
+        return response()->json([
+            'application' => $applications->first(),
+            'applications' => $applications,
         ]);
     }
 

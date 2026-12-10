@@ -44,6 +44,8 @@ export const UserManagement: React.FC = () => {
     const [userToReset, setUserToReset] = useState<User | null>(null);
     const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
     const [userToDelete, setUserToDelete] = useState<User | null>(null);
+    const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
+    const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
 
     const [showApprovalStagesModal, setShowApprovalStagesModal] = useState(false);
     const [applicantStagesUser, setApplicantStagesUser] = useState<User | null>(null);
@@ -99,6 +101,18 @@ export const UserManagement: React.FC = () => {
         return role.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
     };
 
+    const currentUserId = (() => {
+        try {
+            const raw = sessionStorage.getItem('user');
+            return raw ? String(JSON.parse(raw).id) : null;
+        } catch {
+            return null;
+        }
+    })();
+
+    const isUserDeletable = (user: User) =>
+        user.role !== 'super_admin' && String(user.id) !== currentUserId;
+
     const filteredUsers = users.filter(user => {
         const nameMatch = (user.fullName || '').toLowerCase().includes(searchTerm.toLowerCase()) || 
                           (user.displayName || '').toLowerCase().includes(searchTerm.toLowerCase()) || false;
@@ -110,6 +124,27 @@ export const UserManagement: React.FC = () => {
         const matchesStatus = statusFilter === 'all' || user.status === statusFilter;
         return matchesSearch && matchesRole && matchesStatus;
     });
+
+    const deletableFilteredUsers = filteredUsers.filter(isUserDeletable);
+    const selectedVisibleCount = deletableFilteredUsers.filter(u => selectedUserIds.includes(u.id)).length;
+    const allVisibleSelected = deletableFilteredUsers.length > 0 && selectedVisibleCount === deletableFilteredUsers.length;
+    const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+
+    const toggleSelectUser = (user: User) => {
+        if (!isUserDeletable(user)) return;
+        setSelectedUserIds(prev =>
+            prev.includes(user.id) ? prev.filter(id => id !== user.id) : [...prev, user.id]
+        );
+    };
+
+    const toggleSelectAllVisible = () => {
+        const visibleIds = deletableFilteredUsers.map(u => u.id);
+        if (allVisibleSelected) {
+            setSelectedUserIds(prev => prev.filter(id => !visibleIds.includes(id)));
+        } else {
+            setSelectedUserIds(prev => Array.from(new Set([...prev, ...visibleIds])));
+        }
+    };
 
     const generateStudentNumber = (role: string) => {
         const yearDigits = new Date().getFullYear().toString().slice(-2);
@@ -244,12 +279,33 @@ export const UserManagement: React.FC = () => {
         try {
             await userService.delete(userToDelete.id);
             setUsers(prev => prev.filter(u => u.id !== userToDelete.id));
+            setSelectedUserIds(prev => prev.filter(id => id !== userToDelete.id));
             toast.success('User deleted successfully');
             setShowDeleteConfirmModal(false);
             setUserToDelete(null);
         } catch (err: any) {
             console.error('Delete failed:', err);
             toast.error(err.response?.data?.message || 'Failed to delete user. Please try again.');
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const selectedUsersForBulkDelete = users.filter(u => selectedUserIds.includes(u.id));
+
+    const handleConfirmBulkDelete = async () => {
+        if (selectedUserIds.length === 0) return;
+        setIsLoading(true);
+        try {
+            const res = await userService.bulkDelete(selectedUserIds);
+            const deletedIds: string[] = (res.deleted_ids || selectedUserIds).map((id: any) => String(id));
+            setUsers(prev => prev.filter(u => !deletedIds.includes(u.id)));
+            setSelectedUserIds(prev => prev.filter(id => !deletedIds.includes(id)));
+            toast.success(res.message || `${deletedIds.length} user(s) deleted successfully.`);
+            setShowBulkDeleteModal(false);
+        } catch (err: any) {
+            console.error('Bulk delete failed:', err);
+            toast.error(err.response?.data?.message || 'Failed to delete selected users. Please try again.');
         } finally {
             setIsLoading(false);
         }
@@ -418,12 +474,49 @@ export const UserManagement: React.FC = () => {
             <div className="um-table-card">
                 <div className="um-table-header">
                     <h3><Users size={18} /> All Users ({filteredUsers.length})</h3>
+                    {selectedUserIds.length > 0 && (
+                        <div className="um-bulk-actions-bar">
+                            <span className="um-bulk-selected-count">
+                                {selectedUserIds.length} user{selectedUserIds.length === 1 ? '' : 's'} selected
+                            </span>
+                            <button
+                                type="button"
+                                className="um-bulk-clear-btn"
+                                onClick={() => setSelectedUserIds([])}
+                                disabled={isLoading}
+                            >
+                                Clear
+                            </button>
+                            <button
+                                type="button"
+                                className="um-bulk-delete-btn"
+                                onClick={() => setShowBulkDeleteModal(true)}
+                                disabled={isLoading}
+                            >
+                                <Trash2 size={15} /> Delete Selected ({selectedUserIds.length})
+                            </button>
+                        </div>
+                    )}
                 </div>
 
                 <div className="um-table-wrapper">
                     <table className="um-table">
                         <thead>
                             <tr>
+                                <th className="um-checkbox-col">
+                                    <input
+                                        type="checkbox"
+                                        className="um-checkbox"
+                                        checked={allVisibleSelected}
+                                        ref={(el) => {
+                                            if (el) el.indeterminate = someVisibleSelected;
+                                        }}
+                                        onChange={toggleSelectAllVisible}
+                                        disabled={deletableFilteredUsers.length === 0}
+                                        title={deletableFilteredUsers.length === 0 ? 'No deletable users in current view' : 'Select all deletable users in view'}
+                                        aria-label="Select all deletable users"
+                                    />
+                                </th>
                                 <th>User</th>
                                 <th>ID</th>
                                 <th>Role</th>
@@ -435,8 +528,21 @@ export const UserManagement: React.FC = () => {
                         <tbody>
                             {filteredUsers.map((user) => {
                                 const roleStyle = getRoleStyle(user.role);
+                                const canDelete = isUserDeletable(user);
+                                const isChecked = selectedUserIds.includes(user.id);
                                 return (
-                                    <tr key={user.id}>
+                                    <tr key={user.id} className={isChecked ? 'um-row-selected' : ''}>
+                                        <td className="um-checkbox-col">
+                                            <input
+                                                type="checkbox"
+                                                className="um-checkbox"
+                                                checked={isChecked}
+                                                onChange={() => toggleSelectUser(user)}
+                                                disabled={!canDelete}
+                                                title={!canDelete ? (user.role === 'super_admin' ? 'Super Administrators cannot be deleted' : 'You cannot delete your own account') : `Select ${user.fullName}`}
+                                                aria-label={`Select ${user.fullName}`}
+                                            />
+                                        </td>
                                         <td>
                                             <div className="um-user-cell">
                                                 <img src={user.avatar} alt={user.fullName} className="um-user-avatar" loading="lazy" />
@@ -933,6 +1039,54 @@ export const UserManagement: React.FC = () => {
                             </button>
                             <button type="button" className="um-btn-create" style={{ height: '40px', minWidth: '160px', padding: '0 20px', background: 'linear-gradient(135deg, #EF4444, #DC2626)', boxShadow: '0 6px 16px rgba(239, 68, 68, 0.25)' }} onClick={handleConfirmDeleteUser} disabled={isLoading}>
                                 {isLoading ? 'Deleting...' : 'Delete Account'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Bulk Delete Accounts Confirmation Modal */}
+            {showBulkDeleteModal && selectedUsersForBulkDelete.length > 0 && (
+                <div className="um-modal-overlay" onClick={() => !isLoading && setShowBulkDeleteModal(false)}>
+                    <div className="um-modal" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+                        <div className="um-modal-header" style={{ padding: '20px 24px' }}>
+                            <div>
+                                <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#1E293B', fontSize: '18px', fontWeight: 700 }}>
+                                    <Trash2 size={20} style={{ color: '#EF4444' }} /> Confirm Bulk Delete ({selectedUsersForBulkDelete.length})
+                                </h2>
+                                <p style={{ fontSize: '13px', color: '#64748B', marginTop: '4px', margin: 0 }}>
+                                    Are you sure you want to delete these <strong>{selectedUsersForBulkDelete.length}</strong> selected accounts? <strong>This action cannot be undone.</strong>
+                                </p>
+                            </div>
+                            <button className="um-modal-close" onClick={() => !isLoading && setShowBulkDeleteModal(false)}>
+                                <X size={20} />
+                            </button>
+                        </div>
+                        <div className="um-modal-body" style={{ padding: '20px 24px' }}>
+                            <div className="um-info-banner" style={{ background: '#FEF2F2', border: '1px solid #FEE2E2', color: '#991B1B', display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'stretch', margin: 0 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <AlertCircle size={16} style={{ color: '#EF4444', flexShrink: 0 }} />
+                                    <span style={{ fontWeight: 600 }}>Accounts Selected for Permanent Deletion</span>
+                                </div>
+                                <div className="um-bulk-delete-list">
+                                    {selectedUsersForBulkDelete.map(u => (
+                                        <div key={u.id} className="um-bulk-delete-item">
+                                            <span>
+                                                <strong>{(u.role === 'student' || u.role === 'applicant') ? (u.displayName || u.fullName) : u.fullName}</strong>
+                                                {u.studentNumber ? ` (${u.studentNumber})` : ''}
+                                            </span>
+                                            <span className="um-bulk-delete-role">{getRoleLabel(u.role)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                        <div className="um-modal-footer-integrated" style={{ padding: '16px 24px' }}>
+                            <button type="button" className="um-btn-cancel" style={{ height: '40px', minWidth: '100px', padding: '0 20px' }} onClick={() => setShowBulkDeleteModal(false)} disabled={isLoading}>
+                                Cancel
+                            </button>
+                            <button type="button" className="um-btn-create" style={{ height: '40px', minWidth: '180px', padding: '0 20px', background: 'linear-gradient(135deg, #EF4444, #DC2626)', boxShadow: '0 6px 16px rgba(239, 68, 68, 0.25)' }} onClick={handleConfirmBulkDelete} disabled={isLoading}>
+                                {isLoading ? 'Deleting...' : `Delete ${selectedUsersForBulkDelete.length} User${selectedUsersForBulkDelete.length === 1 ? '' : 's'}`}
                             </button>
                         </div>
                     </div>
