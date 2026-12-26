@@ -49,6 +49,11 @@ class Course extends Model
         return $this->hasMany(Batch::class);
     }
 
+    public function groups()
+    {
+        return $this->hasMany(Group::class);
+    }
+
     public function applications()
     {
         return $this->hasMany(CourseApplication::class);
@@ -56,6 +61,6 @@ class Course extends Model
 
     public function students()
     {
-        return $this->belongsToMany(User::class, 'user_courses')->withPivot('batch', 'group')->withTimestamps();
+        return $this->belongsToMany(User::class, 'user_courses')->withPivot('batch', 'group', 'group_id')->withTimestamps();
     }
 }

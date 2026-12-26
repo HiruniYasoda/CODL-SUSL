@@ -281,7 +281,7 @@ export const batchService = {
         clearApiCache('materials');
         return response.data;
     },
-    manageGroups: async (courseId: string | number, batchId: string | number, data: { groups: string[]; assignments?: { student_id: string | number; group: string | null }[] }) => {
+    manageGroups: async (courseId: string | number, batchId: string | number, data: { groups: string[]; assignments?: { student_id: string | number; group: string | null; set_batch?: boolean }[] }) => {
         const response = await api.post(`/courses/${courseId}/batches/${batchId}/groups`, data);
         return response.data;
     },
@@ -291,6 +291,25 @@ export const batchService = {
     },
     resolveGroupRequest: async (courseId: string | number, batchId: string | number, requestId: string | number, data: { action: 'approve' | 'reject'; comment?: string }) => {
         const response = await api.post(`/courses/${courseId}/batches/${batchId}/group-requests/${requestId}/resolve`, data);
+        return response.data;
+    }
+};
+
+export const groupService = {
+    getByBatch: async (courseId: string | number, batchId: string | number) => {
+        const response = await api.get(`/courses/${courseId}/batches/${batchId}/groups-list`);
+        return response.data;
+    },
+    create: async (courseId: string | number, batchId: string | number, data: { name: string; max_students?: number | null; status?: string }) => {
+        const response = await api.post(`/courses/${courseId}/batches/${batchId}/groups/create`, data);
+        return response.data;
+    },
+    update: async (courseId: string | number, batchId: string | number, groupId: string | number, data: { name: string; max_students?: number | null; status?: string }) => {
+        const response = await api.put(`/courses/${courseId}/batches/${batchId}/groups/${groupId}`, data);
+        return response.data;
+    },
+    delete: async (courseId: string | number, batchId: string | number, groupId: string | number) => {
+        const response = await api.delete(`/courses/${courseId}/batches/${batchId}/groups/${groupId}`);
         return response.data;
     }
 };

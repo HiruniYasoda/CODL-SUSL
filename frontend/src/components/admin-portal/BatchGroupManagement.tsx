@@ -2,9 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
     ArrowLeft, Users, Plus, Trash2, Search, Check, X, Loader,
-    ChevronRight, CheckSquare, Square, RefreshCw, ArrowLeftRight
+    ChevronRight, CheckSquare, Square, RefreshCw, ArrowLeftRight, Edit2
 } from 'lucide-react';
-import { courseService, batchService } from '../../services/apiService';
+import { courseService, batchService, groupService } from '../../services/apiService';
 import { toast } from '../../utils/toast';
 import './CourseManagement.css';
 
@@ -27,6 +27,16 @@ interface BatchInfo {
     groups?: string[];
 }
 
+interface GroupRecord {
+    id: number;
+    course_id: number;
+    batch_id: number;
+    name: string;
+    max_students?: number | null;
+    status?: string;
+    students_count?: number;
+}
+
 export const BatchGroupManagement: React.FC = () => {
     const { id, batchId } = useParams<{ id: string; batchId: string }>();
     const navigate = useNavigate();
@@ -38,8 +48,11 @@ export const BatchGroupManagement: React.FC = () => {
 
     // Group editing state
     const [groupList, setGroupList] = useState<string[]>([]);
+    const [groupRecords, setGroupRecords] = useState<GroupRecord[]>([]);
     const [isAddingGroup, setIsAddingGroup] = useState(false);
     const [newGroupName, setNewGroupName] = useState('');
+    const [editingGroup, setEditingGroup] = useState<GroupRecord | null>(null);
+    const [editGroupName, setEditGroupName] = useState('');
     const [studentGroupAssignments, setStudentGroupAssignments] = useState<{ [studentId: string]: string | null }>({});
     const [searchQuery, setSearchQuery] = useState('');
     const [filterGroup, setFilterGroup] = useState<string>('all');
@@ -122,6 +135,21 @@ export const BatchGroupManagement: React.FC = () => {
             });
             setStudentGroupAssignments(initialMap);
 
+            // Fetch relational Group records from `groups` table
+            try {
+                const gRecords = await groupService.getByBatch(id, foundBatch.id);
+                if (Array.isArray(gRecords)) {
+                    setGroupRecords(gRecords);
+                    if (gRecords.length > 0) {
+                        const names = gRecords.map((g: GroupRecord) => g.name);
+                        setGroupList(names);
+                        setBulkTargetGroup(prev => prev || names[0]);
+                    }
+                }
+            } catch (err) {
+                console.warn('Could not load relational group records:', err);
+            }
+
             // Fetch pending group exchange requests count for this batch
             try {
                 const reqRes = await batchService.getGroupRequests(id, foundBatch.id);
@@ -143,7 +171,7 @@ export const BatchGroupManagement: React.FC = () => {
         loadData();
     }, [id, batchId]);
 
-    const handleAddGroup = () => {
+    const handleAddGroup = async () => {
         const trimmed = newGroupName.trim();
         if (!trimmed) {
             toast.error('Please enter a group name (e.g. Group A)');
@@ -153,29 +181,85 @@ export const BatchGroupManagement: React.FC = () => {
             toast.error(`Group "${trimmed}" already exists.`);
             return;
         }
+        if (currentBatch && id) {
+            try {
+                const created = await groupService.create(id, currentBatch.id, { name: trimmed });
+                setGroupRecords(prev => [...prev, created]);
+            } catch (err: any) {
+                toast.error(err.response?.data?.message || `Failed to create group "${trimmed}".`);
+                return;
+            }
+        }
         const updated = [...groupList, trimmed];
         setGroupList(updated);
         setNewGroupName('');
         setIsAddingGroup(false);
         if (!bulkTargetGroup) setBulkTargetGroup(trimmed);
-        toast.success(`Group "${trimmed}" added.`);
+        toast.success(`Group "${trimmed}" created and saved.`);
     };
 
-    const handleRemoveGroup = (groupToRemove: string) => {
+    const handleRenameGroup = async (record: GroupRecord) => {
+        const trimmed = editGroupName.trim();
+        if (!trimmed) {
+            toast.error('Group name cannot be empty.');
+            return;
+        }
+        if (trimmed.toLowerCase() !== record.name.toLowerCase() && groupList.some(g => g.toLowerCase() === trimmed.toLowerCase())) {
+            toast.error(`Group "${trimmed}" already exists.`);
+            return;
+        }
+        if (trimmed === record.name) {
+            setEditingGroup(null);
+            return;
+        }
+        if (currentBatch && id) {
+            try {
+                const updatedRecord = await groupService.update(id, currentBatch.id, record.id, { name: trimmed });
+                setGroupRecords(prev => prev.map(g => g.id === record.id ? updatedRecord : g));
+                setGroupList(prev => prev.map(g => g === record.name ? trimmed : g));
+                setStudentGroupAssignments(prev => {
+                    const next = { ...prev };
+                    Object.keys(next).forEach(stId => {
+                        if (next[stId] === record.name) next[stId] = trimmed;
+                    });
+                    return next;
+                });
+                if (bulkTargetGroup === record.name) setBulkTargetGroup(trimmed);
+                if (filterGroup === record.name) setFilterGroup(trimmed);
+                toast.success(`Group renamed to "${trimmed}".`);
+            } catch (err: any) {
+                toast.error(err.response?.data?.message || 'Failed to rename group.');
+            }
+        }
+        setEditingGroup(null);
+    };
+
+    const handleRemoveGroup = async (groupToRemove: string) => {
         const countUsing = Object.values(studentGroupAssignments).filter(g => g === groupToRemove).length;
         if (countUsing > 0) {
             if (!window.confirm(`There are ${countUsing} student(s) currently assigned to "${groupToRemove}". Removing this group will set them to Unassigned. Continue?`)) {
                 return;
             }
-            setStudentGroupAssignments(prev => {
-                const next = { ...prev };
-                Object.keys(next).forEach(stId => {
-                    if (next[stId] === groupToRemove) next[stId] = null;
-                });
-                return next;
-            });
         }
+        const record = groupRecords.find(g => g.name === groupToRemove);
+        if (record && currentBatch && id) {
+            try {
+                await groupService.delete(id, currentBatch.id, record.id);
+                setGroupRecords(prev => prev.filter(g => g.id !== record.id));
+            } catch (err: any) {
+                toast.error(err.response?.data?.message || `Failed to delete group "${groupToRemove}".`);
+                return;
+            }
+        }
+        setStudentGroupAssignments(prev => {
+            const next = { ...prev };
+            Object.keys(next).forEach(stId => {
+                if (next[stId] === groupToRemove) next[stId] = null;
+            });
+            return next;
+        });
         setGroupList(prev => prev.filter(g => g !== groupToRemove));
+        if (filterGroup === groupToRemove) setFilterGroup('all');
         toast.info(`Group "${groupToRemove}" removed.`);
     };
 
@@ -432,6 +516,48 @@ export const BatchGroupManagement: React.FC = () => {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                     {groupList.map(g => {
                         const count = Object.values(studentGroupAssignments).filter(val => val === g).length;
+                        const record = groupRecords.find(rec => rec.name === g);
+                        const isEditingThis = editingGroup && record && editingGroup.id === record.id;
+
+                        if (isEditingThis && record) {
+                            return (
+                                <div key={g} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#F8FAFC', padding: '4px 8px', borderRadius: '12px', border: '1px solid var(--primary-color)' }}>
+                                    <input
+                                        type="text"
+                                        autoFocus
+                                        className="admin-input"
+                                        style={{ height: '30px', width: '140px', fontSize: '13px', borderRadius: '8px', padding: '0 8px' }}
+                                        value={editGroupName}
+                                        onChange={e => setEditGroupName(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleRenameGroup(record);
+                                            } else if (e.key === 'Escape') {
+                                                setEditingGroup(null);
+                                            }
+                                        }}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="admin-btn-primary"
+                                        style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px' }}
+                                        onClick={() => handleRenameGroup(record)}
+                                    >
+                                        <Check size={13} />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="admin-btn-outline"
+                                        style={{ height: '30px', padding: '0 8px', borderRadius: '8px', fontSize: '12px' }}
+                                        onClick={() => setEditingGroup(null)}
+                                    >
+                                        <X size={13} />
+                                    </button>
+                                </div>
+                            );
+                        }
+
                         return (
                             <span
                                 key={g}
@@ -452,6 +578,21 @@ export const BatchGroupManagement: React.FC = () => {
                                 <span style={{ background: '#EDE9FE', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', color: '#6D28D9' }}>
                                     {count} {count === 1 ? 'student' : 'students'}
                                 </span>
+                                {record && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setEditingGroup(record);
+                                            setEditGroupName(record.name);
+                                        }}
+                                        title={`Rename ${g}`}
+                                        style={{ background: 'transparent', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                                        onMouseEnter={e => (e.currentTarget.style.color = 'var(--primary-color)')}
+                                        onMouseLeave={e => (e.currentTarget.style.color = '#94A3B8')}
+                                    >
+                                        <Edit2 size={13} />
+                                    </button>
+                                )}
                                 <button
                                     type="button"
                                     onClick={() => handleRemoveGroup(g)}

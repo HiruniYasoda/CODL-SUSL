@@ -234,10 +234,11 @@ export const Applications: React.FC = () => {
     });
 
     const handleAction = async (id: string, action: 'approved' | 'rejected', type: string, reason?: string, assignedGroup?: string | null) => {
-        // If coordinator stage approving an enrollment application and no group specified yet:
+        // If coordinator (or director when group is still unassigned) approves an enrollment application and no group specified yet:
         if (type === 'enrollment' && action === 'approved' && assignedGroup === undefined) {
             const app = realEnrollmentApps.find(a => a.id === id);
             const isCoordinatorStage = currentAdminRole === 'coordinator' || (app && app.approvalLevel === 1);
+            const isDirectorWithoutGroup = (currentAdminRole === 'director' || (app && app.approvalLevel === 2)) && !app?.group;
             
             let groups: string[] = [];
             if (app) {
@@ -253,7 +254,7 @@ export const Applications: React.FC = () => {
                 }
             }
 
-            if (isCoordinatorStage && groups.length > 0) {
+            if ((isCoordinatorStage || isDirectorWithoutGroup) && groups.length > 0) {
                 setCoordinatorApprovalModal({
                     show: true,
                     requestId: id,

@@ -63,6 +63,8 @@ export const ManageExamStudents: React.FC = () => {
     const canManageStudents = userRole === 'secretary' || userRole === 'super_admin';
 
     const [enrolledStudents, setEnrolledStudents] = useState<any[]>([]);
+    const [batchGroups, setBatchGroups] = useState<string[]>([]);
+    const [regularGroupFilter, setRegularGroupFilter] = useState<string>('all');
     const [studentRequests, setStudentRequests] = useState<any[]>([]);
     const [examApplications, setExamApplications] = useState<any[]>([]);
 
@@ -87,14 +89,37 @@ export const ManageExamStudents: React.FC = () => {
 
             const exams = courseManageData.exams || [];
             const exam = exams.find((e: any) => e.id.toString() === examId.toString());
+            let resolvedBatch = batchFromUrl;
             if (exam) {
                 setExamName(exam.title || '');
                 const batch = exam.batch || exam.batch_name || batchFromUrl;
+                resolvedBatch = batch;
                 setExamBatch(batch);
 
                 if (exam.regulars) {
                     setSelectedRegulars(exam.regulars);
                 }
+            }
+
+            const batchesList = courseManageData.batches || [];
+            const targetBatch = batchesList.find((b: any) =>
+                b.name?.toString().trim().toLowerCase() === (resolvedBatch || '').toString().trim().toLowerCase()
+            );
+            if (targetBatch && targetBatch.groups) {
+                let parsedGroups: string[] = [];
+                if (Array.isArray(targetBatch.groups)) {
+                    parsedGroups = targetBatch.groups;
+                } else if (typeof targetBatch.groups === 'string') {
+                    try {
+                        const parsed = JSON.parse(targetBatch.groups);
+                        if (Array.isArray(parsed)) parsedGroups = parsed;
+                    } catch {
+                        parsedGroups = [];
+                    }
+                }
+                setBatchGroups(parsedGroups);
+            } else {
+                setBatchGroups([]);
             }
 
             const students = courseManageData.enrolled_students || [];
@@ -565,6 +590,7 @@ export const ManageExamStudents: React.FC = () => {
                 fullName: s.name || s.displayName,
                 studentNumber: s.student_number || s.id.toString(),
                 email: s.email,
+                group: s.group || null,
                 status: s.status || 'Active',
                 role: 'student'
             }))
@@ -579,10 +605,12 @@ export const ManageExamStudents: React.FC = () => {
             const isSelected = selectedRegulars.includes(student.id);
             const matchesSearch = student.fullName.toLowerCase().includes(regularSearchQuery.toLowerCase()) ||
                 student.studentNumber.toLowerCase().includes(regularSearchQuery.toLowerCase());
+            const matchesGroup = batchGroups.length === 0 || regularGroupFilter === 'all' ||
+                (regularGroupFilter === 'unassigned' ? !student.group : student.group === regularGroupFilter);
 
-            return (isSelected || hasApp) && matchesSearch;
+            return (isSelected || hasApp) && matchesSearch && matchesGroup;
         });
-    }, [regularEnrolled, selectedRegulars, examApplications, regularSearchQuery]);
+    }, [regularEnrolled, selectedRegulars, examApplications, regularSearchQuery, batchGroups.length, regularGroupFilter]);
 
     const filteredModalRegulars = useMemo(() => {
         return regularEnrolled.filter(student =>
@@ -881,16 +909,35 @@ export const ManageExamStudents: React.FC = () => {
                             </div>
 
                             { }
-                            <div style={{ position: 'relative', marginBottom: '16px' }}>
-                                <input
-                                    type="text"
-                                    placeholder="Search regular students by name or ID..."
-                                    className="admin-input"
-                                    value={regularSearchQuery}
-                                    onChange={(e) => setRegularSearchQuery(e.target.value)}
-                                    style={{ paddingLeft: '40px', background: '#F8FAFC' }}
-                                />
-                                <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+                            <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap' }}>
+                                <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
+                                    <input
+                                        type="text"
+                                        placeholder="Search regular students by name or ID..."
+                                        className="admin-input"
+                                        value={regularSearchQuery}
+                                        onChange={(e) => setRegularSearchQuery(e.target.value)}
+                                        style={{ paddingLeft: '40px', background: '#F8FAFC', width: '100%' }}
+                                    />
+                                    <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+                                </div>
+                                {batchGroups.length > 0 && (
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#64748B' }}>Filter by Group:</span>
+                                        <select
+                                            className="admin-input"
+                                            style={{ height: '42px', minWidth: '150px', padding: '0 12px', fontSize: '13px', fontWeight: 600, borderRadius: '10px', background: '#F8FAFC' }}
+                                            value={regularGroupFilter}
+                                            onChange={(e) => setRegularGroupFilter(e.target.value)}
+                                        >
+                                            <option value="all">All Groups</option>
+                                            {batchGroups.map(g => (
+                                                <option key={g} value={g}>{g}</option>
+                                            ))}
+                                            <option value="unassigned">Unassigned</option>
+                                        </select>
+                                    </div>
+                                )}
                             </div>
 
                             { }
@@ -901,6 +948,7 @@ export const ManageExamStudents: React.FC = () => {
                                             <tr>
                                                 <th>Reg no</th>
                                                 <th>Student Name</th>
+                                                {batchGroups.length > 0 && <th>Group</th>}
                                                 <th>Status</th>
                                                 <th style={{ textAlign: 'center' }}>Verified</th>
                                                 <th>Actions</th>
@@ -940,6 +988,26 @@ export const ManageExamStudents: React.FC = () => {
                                                     <tr key={student.id}>
                                                         <td style={{ fontWeight: 700, color: '#1E293B' }}>{student.studentNumber}</td>
                                                         <td style={{ color: '#475569' }}>{student.fullName}</td>
+                                                        {batchGroups.length > 0 && (
+                                                            <td>
+                                                                {student.group ? (
+                                                                    <span style={{
+                                                                        display: 'inline-block',
+                                                                        padding: '3px 10px',
+                                                                        borderRadius: '10px',
+                                                                        fontSize: '12px',
+                                                                        fontWeight: 700,
+                                                                        background: '#F5F3FF',
+                                                                        color: 'var(--primary-color)',
+                                                                        border: '1px solid #DDD6FE'
+                                                                    }}>
+                                                                        {student.group}
+                                                                    </span>
+                                                                ) : (
+                                                                    <span style={{ fontSize: '12px', color: '#94A3B8', fontWeight: 600 }}>Unassigned</span>
+                                                                )}
+                                                            </td>
+                                                        )}
                                                         <td>
                                                             <span style={{
                                                                 padding: '4px 10px',

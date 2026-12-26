@@ -5,10 +5,23 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\Batch;
 use App\Models\Course;
+use App\Models\Group;
 use Illuminate\Support\Facades\DB;
 
 class BatchController extends Controller
 {
+    private const ALLOWED_GROUP_MANAGER_ROLES = ['super_admin', 'admin', 'director', 'coordinator'];
+
+    private function authorizeGroupManager(Request $request): void
+    {
+        $user = $request->user();
+        if (!$user || !in_array($user->role, self::ALLOWED_GROUP_MANAGER_ROLES, true)) {
+            abort(response()->json([
+                'message' => 'Unauthorized. Only Course Coordinators, Directors, or Administrators can manage batch groups.'
+            ], 403));
+        }
+    }
+
     public function index(Request $request, $courseId)
     {
         $user = $request->user();
@@ -126,7 +139,10 @@ class BatchController extends Controller
         ]);
 
         $batch = Batch::create(array_merge($validated, ['course_id' => $courseId]));
-        $batch->load('instructor:id,full_name');
+        if (!empty($validated['groups'])) {
+            $batch->syncGroupsTable($validated['groups']);
+        }
+        $batch->load(['instructor:id,full_name', 'groupRecords']);
         \App\Http\Controllers\CourseController::clearManageCourseCache($courseId);
         return response()->json($batch, 201);
     }
@@ -149,6 +165,9 @@ class BatchController extends Controller
         ]);
 
         $batch->update($validated);
+        if (array_key_exists('groups', $validated)) {
+            $batch->syncGroupsTable($validated['groups'] ?? []);
+        }
 
         
         if ($request->has('subjects')) {
@@ -223,6 +242,8 @@ class BatchController extends Controller
 
     public function manageGroups(Request $request, $courseId, $batchId)
     {
+        $this->authorizeGroupManager($request);
+
         $batch = Batch::where('course_id', $courseId)->findOrFail($batchId);
 
         $validated = $request->validate([
@@ -235,8 +256,8 @@ class BatchController extends Controller
         ]);
 
         $cleanGroups = array_values(array_unique(array_filter(array_map('trim', $validated['groups']))));
-        $batch->groups = $cleanGroups;
-        $batch->save();
+        $batch->syncGroupsTable($cleanGroups);
+        $groupMap = $batch->groupRecords()->pluck('id', 'name');
 
         $admin = $request->user();
 
@@ -261,19 +282,22 @@ class BatchController extends Controller
 
                     $oldGroup = $existingPivot ? $existingPivot->group : null;
 
-                    $pivotUpdate = ['group' => $group];
+                    $pivotUpdate = [
+                        'group' => $group,
+                        'group_id' => $group !== null ? ($groupMap[$group] ?? null) : null,
+                    ];
                     if ($group !== null || !empty($item['set_batch'])) {
                         $pivotUpdate['batch'] = $batch->name;
                     }
                     $course->students()->updateExistingPivot($user->id, $pivotUpdate);
 
-                    if ($group !== null && $group !== $oldGroup) {
+                    if ($group !== $oldGroup) {
                         \App\Models\GroupExchangeHistory::create([
                             'user_id' => $user->id,
                             'course_id' => $courseId,
                             'batch_name' => $batch->name,
                             'from_group' => $oldGroup,
-                            'to_group' => $group,
+                            'to_group' => $group ?? 'Unassigned',
                             'changed_by' => $admin ? $admin->id : null,
                             'method' => 'manual_assignment',
                         ]);
@@ -296,12 +320,15 @@ class BatchController extends Controller
         return response()->json([
             'message' => 'Batch groups updated successfully',
             'groups' => $batch->groups,
+            'group_records' => $batch->groupRecords()->orderBy('id')->get(),
             'batch' => $batch
         ]);
     }
 
-    public function getGroupRequests($courseId, $batchId)
+    public function getGroupRequests(Request $request, $courseId, $batchId)
     {
+        $this->authorizeGroupManager($request);
+
         $batch = Batch::where('course_id', $courseId)->findOrFail($batchId);
 
         $requests = \App\Models\GroupExchangeRequest::where('course_id', $courseId)
@@ -343,6 +370,8 @@ class BatchController extends Controller
 
     public function resolveGroupRequest(Request $request, $courseId, $batchId, $requestId)
     {
+        $this->authorizeGroupManager($request);
+
         $batch = Batch::where('course_id', $courseId)->findOrFail($batchId);
         $exchangeRequest = \App\Models\GroupExchangeRequest::where('course_id', $courseId)
             ->findOrFail($requestId);
@@ -365,9 +394,11 @@ class BatchController extends Controller
             $course = Course::findOrFail($courseId);
             $oldGroup = $exchangeRequest->current_group;
             $newGroup = $exchangeRequest->requested_group;
+            $targetGroupRecord = Group::where('batch_id', $batch->id)->where('name', $newGroup)->first();
 
             $course->students()->updateExistingPivot($exchangeRequest->user_id, [
                 'group' => $newGroup,
+                'group_id' => $targetGroupRecord ? $targetGroupRecord->id : null,
                 'batch' => $batch->name
             ]);
 

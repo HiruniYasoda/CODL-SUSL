@@ -221,6 +221,11 @@ class CourseController extends Controller
 
     public function updateStudentGroup(Request $request, $id, $studentId)
     {
+        $user = $request->user();
+        if (!$user || !in_array($user->role, ['super_admin', 'admin', 'director', 'coordinator'], true)) {
+            return response()->json(['message' => 'Unauthorized to update student groups.'], 403);
+        }
+
         $validated = $request->validate([
             'group' => 'nullable|string|max:100',
         ]);
@@ -230,7 +235,7 @@ class CourseController extends Controller
             $course,
             $studentId,
             $validated['group'] ?? null,
-            $request->user()
+            $user
         );
 
         return response()->json($result);

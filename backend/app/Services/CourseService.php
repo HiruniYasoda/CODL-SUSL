@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Course;
 use App\Models\User;
 use App\Models\Batch;
+use App\Models\Group;
+use App\Models\GroupExchangeHistory;
 use App\Models\Exam;
 use App\Models\Announcement;
 use App\Models\CourseApplication;
@@ -156,7 +158,9 @@ class CourseService
 
             $pivotData = ['batch' => $batch];
             if ($hasGroup) {
-                $pivotData['group'] = $group;
+                $cleanGroup = $group !== null && trim($group) !== '' ? trim($group) : null;
+                $pivotData['group'] = $cleanGroup;
+                $pivotData['group_id'] = $this->resolveGroupId($course->id, $batch, $cleanGroup);
             }
             $course->students()->syncWithoutDetaching([$user->id => $pivotData]);
             $this->clearManageCourseCache($course->id);
@@ -180,7 +184,7 @@ class CourseService
                 'status' => ucfirst($user->status) ?: 'Active',
                 'payment' => 'Verified',
                 'batch' => $batch,
-                'group' => $hasGroup ? $group : null,
+                'group' => $hasGroup ? ($pivotData['group'] ?? null) : null,
             ];
         });
     }
@@ -194,9 +198,32 @@ class CourseService
             ->orWhere('id', $studentIdentifier)
             ->firstOrFail();
 
+        $existingPivot = DB::table('user_courses')
+            ->where('user_id', $user->id)
+            ->where('course_id', $course->id)
+            ->first();
+
+        $oldGroup = $existingPivot ? $existingPivot->group : null;
+        $batchName = $existingPivot ? $existingPivot->batch : null;
+        $cleanGroup = $group !== null && trim($group) !== '' ? trim($group) : null;
+        $groupId = $this->resolveGroupId($course->id, $batchName, $cleanGroup);
+
         $course->students()->updateExistingPivot($user->id, [
-            'group' => $group,
+            'group' => $cleanGroup,
+            'group_id' => $groupId,
         ]);
+
+        if ($cleanGroup !== $oldGroup) {
+            GroupExchangeHistory::create([
+                'user_id' => $user->id,
+                'course_id' => $course->id,
+                'batch_name' => $batchName,
+                'from_group' => $oldGroup,
+                'to_group' => $cleanGroup ?? 'Unassigned',
+                'changed_by' => $actor ? $actor->id : null,
+                'method' => 'manual_assignment',
+            ]);
+        }
 
         $this->clearManageCourseCache($course->id);
 
@@ -204,16 +231,38 @@ class CourseService
             ActivityLog::log(
                 $actor->id,
                 "Updated student group for {$user->full_name}",
-                "Student: " . ($user->student_number ?: $user->id) . " assigned to " . ($group ?: 'Unassigned') . " in course {$course->code}",
+                "Student: " . ($user->student_number ?: $user->id) . " assigned to " . ($cleanGroup ?: 'Unassigned') . " in course {$course->code}",
                 'user'
             );
         }
 
         return [
             'message' => 'Student group updated successfully',
-            'group' => $group,
+            'group' => $cleanGroup,
             'student_id' => $user->student_number ?: (string)$user->id,
         ];
+    }
+
+    /**
+     * Resolve relational Group ID for a course, batch name, and group name.
+     */
+    protected function resolveGroupId(int $courseId, ?string $batchName, ?string $groupName): ?int
+    {
+        if (!$groupName) {
+            return null;
+        }
+
+        $batchQuery = Batch::where('course_id', $courseId);
+        if ($batchName) {
+            $batchQuery->where('name', $batchName);
+        }
+        $batch = $batchQuery->first();
+        if (!$batch) {
+            return null;
+        }
+
+        $group = Group::where('batch_id', $batch->id)->where('name', $groupName)->first();
+        return $group ? $group->id : null;
     }
 
     /**
@@ -363,7 +412,10 @@ class CourseService
             'subjects' => function ($query) {
                 $query->withPivot('instructor_id');
             },
-            'instructor:id,full_name'
+            'instructor:id,full_name',
+            'groupRecords' => function ($query) {
+                $query->orderBy('id');
+            },
         ])
         ->latest()
         ->get();
@@ -386,6 +438,9 @@ class CourseService
         }
 
         foreach ($batches as $batch) {
+            if ($batch->groupRecords->isNotEmpty()) {
+                $batch->setAttribute('groups', $batch->groupRecords->pluck('name')->values()->toArray());
+            }
             foreach ($batch->subjects as $subject) {
                 $instId = $subject->pivot->instructor_id;
                 $subject->pivot->instructor_name = ($instId && isset($instructors[$instId]))

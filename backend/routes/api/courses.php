@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\CourseController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\BatchController;
+use App\Http\Controllers\GroupController;
 use App\Http\Controllers\CourseApplicationController;
 use App\Http\Controllers\LetterRequestController;
 use App\Http\Controllers\UserController;
@@ -54,6 +55,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/courses/{id}/batches/{batchId}', [BatchController::class, 'update']);
     Route::delete('/courses/{id}/batches/{batchId}', [BatchController::class, 'destroy']);
     Route::post('/courses/{id}/batches/{batchId}/groups', [BatchController::class, 'manageGroups']);
+    Route::get('/courses/{id}/batches/{batchId}/groups-list', [GroupController::class, 'index']);
+    Route::post('/courses/{id}/batches/{batchId}/groups/create', [GroupController::class, 'store']);
+    Route::put('/courses/{id}/batches/{batchId}/groups/{groupId}', [GroupController::class, 'update']);
+    Route::delete('/courses/{id}/batches/{batchId}/groups/{groupId}', [GroupController::class, 'destroy']);
     Route::get('/courses/{id}/batches/{batchId}/group-requests', [BatchController::class, 'getGroupRequests']);
     Route::post('/courses/{id}/batches/{batchId}/group-requests/{requestId}/resolve', [BatchController::class, 'resolveGroupRequest']);
     Route::post('/batches/{batchId}/upload-material', [BatchController::class, 'uploadMaterial']);

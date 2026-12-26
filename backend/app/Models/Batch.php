@@ -43,4 +43,45 @@ class Batch extends Model
                     ->withPivot('instructor_id')
                     ->withTimestamps();
     }
+
+    public function groupRecords()
+    {
+        return $this->hasMany(Group::class);
+    }
+
+    /**
+     * Synchronize rows in the `groups` table from an ordered array of group names.
+     */
+    public function syncGroupsTable(array $groupNames): void
+    {
+        $cleanNames = array_values(array_unique(array_filter(array_map('trim', $groupNames))));
+
+        if (empty($cleanNames)) {
+            $this->groupRecords()->delete();
+        } else {
+            $this->groupRecords()->whereNotIn('name', $cleanNames)->delete();
+
+            foreach ($cleanNames as $name) {
+                $this->groupRecords()->firstOrCreate(
+                    ['name' => $name],
+                    ['course_id' => $this->course_id, 'status' => 'Active']
+                );
+            }
+        }
+
+        $this->groups = $cleanNames;
+        $this->save();
+    }
+
+    /**
+     * Keep the JSON `groups` column synchronized with the `groups` table rows.
+     */
+    public function syncGroupsJsonFromTable(): array
+    {
+        $names = $this->groupRecords()->orderBy('id')->pluck('name')->values()->toArray();
+        $this->groups = $names;
+        $this->save();
+
+        return $names;
+    }
 }

@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Hash;
 use App\Models\CourseApplication;
 use App\Models\Course;
 use App\Models\Batch;
+use App\Models\Group;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -295,7 +296,11 @@ class CourseApplicationController extends Controller
                     $application->coordinator_comment = $comment;
                     $application->coordinator_approved_at = now();
                     if ($request->has('group')) {
-                        $application->group = $request->input('group') ?: null;
+                        $assignedGroup = $request->input('group') ?: null;
+                        $application->group = $assignedGroup;
+                        $application->group_id = ($assignedGroup && $application->batch_id)
+                            ? optional(Group::where('batch_id', $application->batch_id)->where('name', $assignedGroup)->first())->id
+                            : null;
                     }
                     $application->approval_level = 2;
                     $application->status = 'pending';
@@ -307,6 +312,13 @@ class CourseApplicationController extends Controller
                     $application->approved_by_director = $user->id;
                     $application->director_comment = $comment;
                     $application->director_approved_at = now();
+                    if ($request->has('group') && $request->input('group') !== null && $request->input('group') !== '') {
+                        $assignedGroup = $request->input('group');
+                        $application->group = $assignedGroup;
+                        $application->group_id = $application->batch_id
+                            ? optional(Group::where('batch_id', $application->batch_id)->where('name', $assignedGroup)->first())->id
+                            : null;
+                    }
                     $application->approval_level = 3;
                     $application->status = 'approved';
 
@@ -391,10 +403,15 @@ class CourseApplicationController extends Controller
                     if ($newUser) {
 
                         $batchName = $application->batch ? $application->batch->name : null;
+                        $groupId = $application->group_id;
+                        if (!$groupId && $application->group && $application->batch_id) {
+                            $groupId = optional(Group::where('batch_id', $application->batch_id)->where('name', $application->group)->first())->id;
+                        }
                         $newUser->courses()->syncWithoutDetaching([
                             $application->course_id => [
                                 'batch' => $batchName,
                                 'group' => $application->group ?? null,
+                                'group_id' => $groupId,
                             ]
                         ]);
                         $application->user_id = $newUser->id;

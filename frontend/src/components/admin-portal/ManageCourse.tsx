@@ -8,7 +8,8 @@ import {
     X, Users, Search, Mail,
     Send, ClipboardList, Eye, XCircle, Clock, MoreVertical, Loader,
     ChevronRight, Play, FileArchive, FileText, Video, EyeOff, List,
-    Award, ShieldCheck, UserCheck, User, Edit3, RefreshCw, UserPlus, History
+    Award, ShieldCheck, UserCheck, User, Edit3, RefreshCw, UserPlus, History,
+    CheckSquare, Square
 } from 'lucide-react';
 import { getCurrentAdminUser } from '../../data/mockAdminData';
 import type { AdminCourse } from '../../data/mockAdminData';
@@ -1013,13 +1014,14 @@ export const ManageCourse: React.FC = () => {
     const handleActionRequest = async (requestId: string, action: 'approved' | 'rejected', type: 'approval' | 'enrollment', reason?: string, assignedGroup?: string | null) => {
         if (actioningIds.has(requestId)) return;
 
-        // If coordinator is approving an enrollment application and no group choice was specified yet:
+        // If coordinator (or director when group is still unassigned) is approving an enrollment application and no group choice was specified yet:
         if (type === 'enrollment' && action === 'approved' && assignedGroup === undefined) {
             const req = enrollmentRequests.find(r => r.realId?.toString() === requestId?.toString());
             const currentApprovalLevel = req?.rawApp ? req.rawApp.approval_level : 0;
             const isCoordinatorStage = userRole === 'coordinator' || currentApprovalLevel === 1;
+            const isDirectorWithoutGroup = (userRole === 'director' || currentApprovalLevel === 2) && !req?.rawApp?.group;
 
-            if (isCoordinatorStage) {
+            if (isCoordinatorStage || isDirectorWithoutGroup) {
                 const targetBatch = batches.find(b => b.id === req?.rawApp?.batch_id || b.name === req?.batch);
                 if (targetBatch && targetBatch.groups && targetBatch.groups.length > 0) {
                     setCoordinatorApprovalModal({
@@ -1028,7 +1030,7 @@ export const ManageCourse: React.FC = () => {
                         studentName: req?.name || 'Applicant',
                         batchName: targetBatch.name,
                         availableGroups: targetBatch.groups,
-                        selectedGroup: targetBatch.groups[0] || '',
+                        selectedGroup: req?.rawApp?.group || targetBatch.groups[0] || '',
                         comment: reason || ''
                     });
                     return;
@@ -1342,12 +1344,15 @@ export const ManageCourse: React.FC = () => {
     const [regNoSuggestions, setRegNoSuggestions] = useState<EnrolledStudent[]>([]);
     const [showRegNoSuggestions, setShowRegNoSuggestions] = useState(false);
 
-    const [enrollForm, setEnrollForm] = useState({ id: '', name: '', displayName: '', email: '', date: new Date().toISOString().split('T')[0] });
+    const [enrollForm, setEnrollForm] = useState({ id: '', name: '', displayName: '', email: '', date: new Date().toISOString().split('T')[0], group: '' });
     const [idSuggestions, setIdSuggestions] = useState<any[]>([]);
     const [showSuggestions, setShowSuggestions] = useState(false);
     const [enrolledStudents, setEnrolledStudents] = useState<EnrolledStudent[]>([]);
 
     const [selectedGroupFilter, setSelectedGroupFilter] = useState<string>('all');
+    const [selectedRegistryStudentIds, setSelectedRegistryStudentIds] = useState<string[]>([]);
+    const [bulkRegistryTargetGroup, setBulkRegistryTargetGroup] = useState<string>('');
+    const [isBulkExchangingGroups, setIsBulkExchangingGroups] = useState<boolean>(false);
 
     // Batch Groups Management Modal State
     const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
@@ -1488,18 +1493,71 @@ export const ManageCourse: React.FC = () => {
         }
     };
 
+    const selectedBatchObj = React.useMemo(() => {
+        if (!selectedBatch) return undefined;
+        return batches.find(b => b.name?.trim().toLowerCase() === selectedBatch.trim().toLowerCase());
+    }, [selectedBatch, batches]);
+
     const availableGroups = React.useMemo(() => {
         if (selectedBatch) {
-            const batchObj = batches.find(b => b.name?.trim().toLowerCase() === selectedBatch.trim().toLowerCase());
-            if (batchObj && batchObj.groups && batchObj.groups.length > 0) {
-                return batchObj.groups;
-            }
+            return selectedBatchObj?.groups && selectedBatchObj.groups.length > 0 ? selectedBatchObj.groups : [];
         }
         const groupSet = new Set<string>();
         batches.forEach(b => (b.groups || []).forEach(g => groupSet.add(g)));
-        enrolledStudents.forEach(s => { if (s.group) groupSet.add(s.group); });
         return Array.from(groupSet);
-    }, [selectedBatch, batches, enrolledStudents]);
+    }, [selectedBatch, selectedBatchObj, batches]);
+
+    const hasCreatedGroups = availableGroups.length > 0;
+
+    useEffect(() => {
+        setSelectedGroupFilter('all');
+        setSelectedRegistryStudentIds([]);
+        setBulkRegistryTargetGroup(availableGroups[0] || '');
+    }, [selectedBatch, availableGroups.join('|')]);
+
+    const handleToggleRegistrySelectAll = (filteredIds: string[]) => {
+        const allSelected = filteredIds.length > 0 && filteredIds.every(stId => selectedRegistryStudentIds.includes(stId));
+        if (allSelected) {
+            setSelectedRegistryStudentIds(prev => prev.filter(stId => !filteredIds.includes(stId)));
+        } else {
+            setSelectedRegistryStudentIds(prev => Array.from(new Set([...prev, ...filteredIds])));
+        }
+    };
+
+    const handleBulkRegistryGroupExchange = async () => {
+        if (!selectedBatchObj?.id || selectedRegistryStudentIds.length === 0) return;
+        const targetGroup = bulkRegistryTargetGroup || null;
+        try {
+            setIsBulkExchangingGroups(true);
+            const batchStudents = enrolledStudents.filter(
+                s => !selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase()
+            );
+            const assignments = batchStudents.map(s => {
+                const isSelected = selectedRegistryStudentIds.includes(s.id);
+                return {
+                    student_id: s.real_id ? s.real_id.toString() : s.id,
+                    group: isSelected ? targetGroup : (s.group || null),
+                    set_batch: true
+                };
+            });
+
+            await batchService.manageGroups(id!, selectedBatchObj.id, {
+                groups: availableGroups,
+                assignments
+            });
+
+            setEnrolledStudents(prev => prev.map(s =>
+                selectedRegistryStudentIds.includes(s.id) ? { ...s, group: targetGroup } : s
+            ));
+            toast.success(`Moved ${selectedRegistryStudentIds.length} student(s) to ${targetGroup || 'Unassigned'}.`);
+            setSelectedRegistryStudentIds([]);
+        } catch (err: any) {
+            console.error('Failed bulk group exchange:', err);
+            toast.error(err.response?.data?.message || 'Failed to exchange student groups.');
+        } finally {
+            setIsBulkExchangingGroups(false);
+        }
+    };
 
     const getAvailableGroupsForStudent = (student: EnrolledStudent) => {
         if (student.batch) {
@@ -1698,14 +1756,16 @@ export const ManageCourse: React.FC = () => {
                 id: studentNumber,
                 name: enrolled.name,
                 displayName: enrolled.displayName || enrolled.name,
-                email: enrolled.email
+                email: enrolled.email,
+                group: enrolled.group || null
             };
 
             return {
                 id: studentNumber,
                 name: 'Student ' + studentNumber,
                 displayName: 'Student ' + studentNumber,
-                email: ''
+                email: '',
+                group: null
             };
         };
 
@@ -1790,7 +1850,7 @@ export const ManageCourse: React.FC = () => {
         postponementIds.forEach(id => regularIds.delete(id));
         reattemptIds.forEach(id => { regularIds.delete(id); postponementIds.delete(id); });
 
-        const categorized: { id: string; name: string; displayName: string; email: string; studentType: 'Regular' | 'Postponement' | 'Reattempt'; attempt: number; specialNote: string }[] = [];
+        const categorized: { id: string; name: string; displayName: string; email: string; group: string | null; studentType: 'Regular' | 'Postponement' | 'Reattempt'; attempt: number; specialNote: string }[] = [];
 
 
         const sortedRegular = Array.from(regularIds).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
@@ -1833,10 +1893,12 @@ export const ManageCourse: React.FC = () => {
     const [minRepeatGrade, setMinRepeatGrade] = useState('D');
     const [activeResultTab, setActiveResultTab] = useState<'Regular' | 'Postponement' | 'Reattempt'>('Regular');
     const [resultSearchQuery, setResultSearchQuery] = useState('');
+    const [resultGroupFilter, setResultGroupFilter] = useState<string>('all');
 
     useEffect(() => {
         setActiveResultTab('Regular');
         setResultSearchQuery('');
+        setResultGroupFilter('all');
     }, [selectedExamForResult, selectedSubjectForResult]);
 
     useEffect(() => {
@@ -2401,7 +2463,8 @@ export const ManageCourse: React.FC = () => {
         try {
             const response = await courseService.enrollStudent(id!, {
                 student_id: enrollForm.id,
-                batch: selectedBatch || undefined
+                batch: selectedBatch || undefined,
+                group: hasCreatedGroups && enrollForm.group ? enrollForm.group : undefined
             });
 
             const newStudent = response.student;
@@ -2410,12 +2473,12 @@ export const ManageCourse: React.FC = () => {
 
             toast.success('Student Enrollment Added Successfully!');
             setShowStudentModal(false);
-            setEnrollForm({ id: '', name: '', displayName: '', email: '', date: new Date().toISOString().split('T')[0] });
+            setEnrollForm({ id: '', name: '', displayName: '', email: '', date: new Date().toISOString().split('T')[0], group: availableGroups[0] || '' });
         } catch (err: any) {
             console.error('Failed to enroll student in database:', err);
             toast.error('Failed to enroll student. Please try again.');
             setShowStudentModal(false);
-            setEnrollForm({ id: '', name: '', displayName: '', email: '', date: new Date().toISOString().split('T')[0] });
+            setEnrollForm({ id: '', name: '', displayName: '', email: '', date: new Date().toISOString().split('T')[0], group: availableGroups[0] || '' });
         }
     };
 
@@ -2426,17 +2489,25 @@ export const ManageCourse: React.FC = () => {
         }
 
 
-        const headers = ['Student ID', 'Student Name', 'Email', 'Phone', 'Enrollment Date', 'Batch'];
+        const headers = hasCreatedGroups
+            ? ['Student ID', 'Student Name', 'Email', 'Phone', 'Enrollment Date', 'Batch', 'Group']
+            : ['Student ID', 'Student Name', 'Email', 'Phone', 'Enrollment Date', 'Batch'];
 
 
-        const csvRows = filteredStudents.map(student => [
-            `"${student.id || ''}"`,
-            `"${(student.displayName || student.name || '').replace(/"/g, '""')}"`,
-            `"${student.email || ''}"`,
-            `"${student.phone || ''}"`,
-            `"${student.enrollmentDate || ''}"`,
-            `"${student.batch || 'N/A'}"`
-        ]);
+        const csvRows = filteredStudents.map(student => {
+            const baseRow = [
+                `"${student.id || ''}"`,
+                `"${(student.displayName || student.name || '').replace(/"/g, '""')}"`,
+                `"${student.email || ''}"`,
+                `"${student.phone || ''}"`,
+                `"${student.enrollmentDate || ''}"`,
+                `"${student.batch || 'N/A'}"`
+            ];
+            if (hasCreatedGroups) {
+                baseRow.push(`"${student.group || 'Unassigned'}"`);
+            }
+            return baseRow;
+        });
 
 
         const csvContent = [headers.join(','), ...csvRows.map(row => row.join(','))].join('\n');
@@ -2876,7 +2947,10 @@ export const ManageCourse: React.FC = () => {
                         {activeSection === 'students' && (
                             <>
                                 {userRole !== 'secretary' && userRole !== 'lecturer' && (
-                                    <button className="create-exam-btn" onClick={() => setShowStudentModal(true)}>
+                                    <button className="create-exam-btn" onClick={() => {
+                                        setEnrollForm(prev => ({ ...prev, group: availableGroups[0] || '' }));
+                                        setShowStudentModal(true);
+                                    }}>
                                         <Plus size={18} /> Add Student
                                     </button>
                                 )}
@@ -4410,76 +4484,128 @@ export const ManageCourse: React.FC = () => {
                                                                         </div>
 
                                                                         { }
-                                                                        <div style={{ position: 'relative', marginBottom: '16px' }}>
-                                                                            <input
-                                                                                type="text"
-                                                                                placeholder={`Search ${activeResultTab.toLowerCase()} students by name or ID...`}
-                                                                                className="admin-input"
-                                                                                value={resultSearchQuery}
-                                                                                onChange={(e) => setResultSearchQuery(e.target.value)}
-                                                                                style={{
-                                                                                    paddingLeft: '40px',
-                                                                                    background: '#F8FAFC',
-                                                                                    height: '46px',
-                                                                                    borderRadius: '10px',
-                                                                                    border: '1px solid #E2E8F0',
-                                                                                    width: '100%',
-                                                                                    fontSize: '14px',
-                                                                                    boxSizing: 'border-box'
-                                                                                }}
-                                                                            />
-                                                                            <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
-                                                                        </div>
+                                                                        {(() => {
+                                                                            const examBatchName = selectedExam?.batch_name || (selectedExam as any)?.batch || selectedBatch || '';
+                                                                            const examBatchObj = batches.find(b => b.name?.trim().toLowerCase() === examBatchName.trim().toLowerCase());
+                                                                            const resultBatchGroups = examBatchObj?.groups && examBatchObj.groups.length > 0 ? examBatchObj.groups : availableGroups;
+                                                                            return (
+                                                                                <div style={{ display: 'flex', gap: '12px', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap' }}>
+                                                                                    <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            placeholder={`Search ${activeResultTab.toLowerCase()} students by name or ID...`}
+                                                                                            className="admin-input"
+                                                                                            value={resultSearchQuery}
+                                                                                            onChange={(e) => setResultSearchQuery(e.target.value)}
+                                                                                            style={{
+                                                                                                paddingLeft: '40px',
+                                                                                                background: '#F8FAFC',
+                                                                                                height: '46px',
+                                                                                                borderRadius: '10px',
+                                                                                                border: '1px solid #E2E8F0',
+                                                                                                width: '100%',
+                                                                                                fontSize: '14px',
+                                                                                                boxSizing: 'border-box'
+                                                                                            }}
+                                                                                        />
+                                                                                        <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+                                                                                    </div>
+                                                                                    {resultBatchGroups.length > 0 && (
+                                                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                                                            <span style={{ fontSize: '13px', fontWeight: 700, color: '#64748B' }}>Filter by Group:</span>
+                                                                                            <select
+                                                                                                className="admin-input"
+                                                                                                style={{ height: '46px', minWidth: '160px', padding: '0 12px', fontSize: '13px', fontWeight: 600, borderRadius: '10px', background: '#F8FAFC' }}
+                                                                                                value={resultGroupFilter}
+                                                                                                onChange={(e) => setResultGroupFilter(e.target.value)}
+                                                                                            >
+                                                                                                <option value="all">All Groups</option>
+                                                                                                {resultBatchGroups.map(g => (
+                                                                                                    <option key={g} value={g}>{g}</option>
+                                                                                                ))}
+                                                                                                <option value="unassigned">Unassigned</option>
+                                                                                            </select>
+                                                                                        </div>
+                                                                                    )}
+                                                                                </div>
+                                                                            );
+                                                                        })()}
                                                                     </>
                                                                 );
                                                             })()}
 
-                                                            <div style={{ overflowX: 'auto' }}>
-                                                                <table className="admin-table">
-                                                                    <thead>
-                                                                        <tr>
-                                                                            <th style={{ width: '15%' }}>REG NO</th>
-                                                                            <th style={{ width: '30%' }}>STUDENT NAME</th>
-                                                                            <th style={{ width: '12%' }}>ATTEMPT</th>
-                                                                            <th style={{ width: '13%' }}>GRADE</th>
-                                                                            <th style={{ width: '20%' }}>SPECIAL NOTE</th>
-                                                                            <th style={{ width: '10%' }}>ACTIONS</th>
-                                                                        </tr>
-                                                                    </thead>
-                                                                    <tbody>
-                                                                        {(() => {
-                                                                            const allStudents = getEligibleStudentsForResults();
-                                                                            const studentsInActiveTab = allStudents.filter(s => s.studentType === activeResultTab);
-                                                                            const filteredStudents = studentsInActiveTab.filter(s =>
-                                                                                s.id.toLowerCase().includes(resultSearchQuery.toLowerCase()) ||
-                                                                                s.name.toLowerCase().includes(resultSearchQuery.toLowerCase()) ||
-                                                                                (s.displayName && s.displayName.toLowerCase().includes(resultSearchQuery.toLowerCase()))
-                                                                            );
+                                                            {(() => {
+                                                                const examBatchName = selectedExam?.batch_name || (selectedExam as any)?.batch || selectedBatch || '';
+                                                                const examBatchObj = batches.find(b => b.name?.trim().toLowerCase() === examBatchName.trim().toLowerCase());
+                                                                const resultBatchGroups = examBatchObj?.groups && examBatchObj.groups.length > 0 ? examBatchObj.groups : availableGroups;
+                                                                const showResultGroupCol = resultBatchGroups.length > 0;
+                                                                const allStudents = getEligibleStudentsForResults();
+                                                                const studentsInActiveTab = allStudents.filter(s => s.studentType === activeResultTab);
+                                                                const filteredStudents = studentsInActiveTab.filter(s => {
+                                                                    const matchesSearch = s.id.toLowerCase().includes(resultSearchQuery.toLowerCase()) ||
+                                                                        s.name.toLowerCase().includes(resultSearchQuery.toLowerCase()) ||
+                                                                        (s.displayName && s.displayName.toLowerCase().includes(resultSearchQuery.toLowerCase()));
+                                                                    const matchesGroup = !showResultGroupCol || resultGroupFilter === 'all' ||
+                                                                        (resultGroupFilter === 'unassigned' ? !s.group : s.group === resultGroupFilter);
+                                                                    return matchesSearch && matchesGroup;
+                                                                });
 
-                                                                            if (filteredStudents.length === 0) {
-                                                                                return (
+                                                                return (
+                                                                    <div style={{ overflowX: 'auto' }}>
+                                                                        <table className="admin-table">
+                                                                            <thead>
+                                                                                <tr>
+                                                                                    <th style={{ width: '14%' }}>REG NO</th>
+                                                                                    <th style={{ width: showResultGroupCol ? '24%' : '30%' }}>STUDENT NAME</th>
+                                                                                    {showResultGroupCol && <th style={{ width: '12%' }}>GROUP</th>}
+                                                                                    <th style={{ width: '11%' }}>ATTEMPT</th>
+                                                                                    <th style={{ width: '12%' }}>GRADE</th>
+                                                                                    <th style={{ width: showResultGroupCol ? '17%' : '20%' }}>SPECIAL NOTE</th>
+                                                                                    <th style={{ width: '10%' }}>ACTIONS</th>
+                                                                                </tr>
+                                                                            </thead>
+                                                                            <tbody>
+                                                                                {filteredStudents.length === 0 ? (
                                                                                     <tr>
-                                                                                        <td colSpan={6} style={{ textAlign: 'center', padding: '48px 24px', color: '#94A3B8' }}>
+                                                                                        <td colSpan={showResultGroupCol ? 7 : 6} style={{ textAlign: 'center', padding: '48px 24px', color: '#94A3B8' }}>
                                                                                             <BookOpen size={40} style={{ opacity: 0.3, marginBottom: '12px', margin: '0 auto' }} />
                                                                                             <div style={{ fontWeight: 700, fontSize: '15px' }}>No {activeResultTab} Students Found</div>
                                                                                             <p style={{ fontSize: '13px', margin: '4px 0 0', opacity: 0.8 }}>There are no students matching your search criteria.</p>
                                                                                         </td>
                                                                                     </tr>
-                                                                                );
-                                                                            }
+                                                                                ) : (
+                                                                                    filteredStudents.map(student => {
+                                                                                        const result = importedResults?.find(r => r.studentId === student.id);
+                                                                                        const isEditing = editingStudentId === student.id;
 
-                                                                            return filteredStudents.map(student => {
-                                                                                const result = importedResults?.find(r => r.studentId === student.id);
-                                                                                const isEditing = editingStudentId === student.id;
-
-                                                                                return (
-                                                                                    <tr key={student.id}>
-                                                                                        <td style={{ fontWeight: 700, color: '#1E293B' }}>{student.id}</td>
-                                                                                        <td style={{ color: '#475569' }}>
-                                                                                            <div style={{ fontWeight: 600 }}>{student.displayName || student.name}</div>
-                                                                                            <div style={{ fontSize: '11px', color: '#94A3B8' }}>{student.email}</div>
-                                                                                        </td>
-                                                                                        <td style={{ verticalAlign: 'middle', fontWeight: 600 }}>
+                                                                                        return (
+                                                                                            <tr key={student.id}>
+                                                                                                <td style={{ fontWeight: 700, color: '#1E293B' }}>{student.id}</td>
+                                                                                                <td style={{ color: '#475569' }}>
+                                                                                                    <div style={{ fontWeight: 600 }}>{student.displayName || student.name}</div>
+                                                                                                    <div style={{ fontSize: '11px', color: '#94A3B8' }}>{student.email}</div>
+                                                                                                </td>
+                                                                                                {showResultGroupCol && (
+                                                                                                    <td style={{ verticalAlign: 'middle' }}>
+                                                                                                        {student.group ? (
+                                                                                                            <span style={{
+                                                                                                                display: 'inline-block',
+                                                                                                                padding: '3px 10px',
+                                                                                                                borderRadius: '10px',
+                                                                                                                fontSize: '12px',
+                                                                                                                fontWeight: 700,
+                                                                                                                background: '#F5F3FF',
+                                                                                                                color: 'var(--primary-color)',
+                                                                                                                border: '1px solid #DDD6FE'
+                                                                                                            }}>
+                                                                                                                {student.group}
+                                                                                                            </span>
+                                                                                                        ) : (
+                                                                                                            <span style={{ fontSize: '12px', color: '#94A3B8', fontWeight: 600 }}>Unassigned</span>
+                                                                                                        )}
+                                                                                                    </td>
+                                                                                                )}
+                                                                                                <td style={{ verticalAlign: 'middle', fontWeight: 600 }}>
                                                                                             <span style={{
                                                                                                 padding: '4px 8px',
                                                                                                 background: '#F0F9FF',
@@ -4598,11 +4724,13 @@ export const ManageCourse: React.FC = () => {
                                                                                         </td>
                                                                                     </tr>
                                                                                 );
-                                                                            });
-                                                                        })()}
+                                                                            })
+                                                                        )}
                                                                     </tbody>
                                                                 </table>
                                                             </div>
+                                                                );
+                                                            })()}
                                                         </div>
                                                     </div>
                                                 </div>
@@ -4634,25 +4762,27 @@ export const ManageCourse: React.FC = () => {
                                             </div>
 
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                    <span style={{ fontSize: '13px', fontWeight: 700, color: '#64748B' }}>Filter by Group:</span>
-                                                    <select
-                                                        className="admin-input"
-                                                        style={{ height: '40px', minWidth: '150px', padding: '0 12px', fontSize: '13px', fontWeight: 600, borderRadius: '10px' }}
-                                                        value={selectedGroupFilter}
-                                                        onChange={(e) => setSelectedGroupFilter(e.target.value)}
-                                                    >
-                                                        <option value="all">All Groups ({enrolledStudents.filter(s => !selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase()).length})</option>
-                                                        {availableGroups.map(g => (
-                                                            <option key={g} value={g}>
-                                                                {g} ({enrolledStudents.filter(s => s.group === g && (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase())).length})
+                                                {hasCreatedGroups && (
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#64748B' }}>Filter by Group:</span>
+                                                        <select
+                                                            className="admin-input"
+                                                            style={{ height: '40px', minWidth: '150px', padding: '0 12px', fontSize: '13px', fontWeight: 600, borderRadius: '10px' }}
+                                                            value={selectedGroupFilter}
+                                                            onChange={(e) => setSelectedGroupFilter(e.target.value)}
+                                                        >
+                                                            <option value="all">All Groups ({enrolledStudents.filter(s => !selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase()).length})</option>
+                                                            {availableGroups.map(g => (
+                                                                <option key={g} value={g}>
+                                                                    {g} ({enrolledStudents.filter(s => s.group === g && (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase())).length})
+                                                                </option>
+                                                            ))}
+                                                            <option value="unassigned">
+                                                                Unassigned ({enrolledStudents.filter(s => !s.group && (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase())).length})
                                                             </option>
-                                                        ))}
-                                                        <option value="unassigned">
-                                                            Unassigned ({enrolledStudents.filter(s => !s.group && (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase())).length})
-                                                        </option>
-                                                    </select>
-                                                </div>
+                                                        </select>
+                                                    </div>
+                                                )}
 
                                                 {(userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && selectedBatch && (
                                                     <button
@@ -4675,21 +4805,119 @@ export const ManageCourse: React.FC = () => {
                                             </div>
                                         </div>
 
+                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && selectedRegistryStudentIds.length > 0 && (
+                                            <div style={{
+                                                background: '#F5F3FF',
+                                                borderRadius: '12px',
+                                                padding: '12px 18px',
+                                                border: '1px solid #DDD6FE',
+                                                marginBottom: '16px',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                flexWrap: 'wrap',
+                                                gap: '12px'
+                                            }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#475569' }}>
+                                                    <span style={{ fontWeight: 800, color: 'var(--primary-color)' }}>{selectedRegistryStudentIds.length}</span>
+                                                    <span>of {filteredStudents.length} student(s) selected</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedRegistryStudentIds([])}
+                                                        style={{ background: 'transparent', border: 'none', color: '#64748B', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                                                    >
+                                                        Clear
+                                                    </button>
+                                                </div>
+
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#475569' }}>Exchange selected to:</span>
+                                                    <select
+                                                        className="admin-input"
+                                                        style={{ height: '38px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', minWidth: '150px' }}
+                                                        value={bulkRegistryTargetGroup}
+                                                        onChange={(e) => setBulkRegistryTargetGroup(e.target.value)}
+                                                    >
+                                                        <option value="">Unassigned</option>
+                                                        {availableGroups.map(g => (
+                                                            <option key={g} value={g}>{g}</option>
+                                                        ))}
+                                                    </select>
+                                                    <button
+                                                        type="button"
+                                                        className="admin-btn-primary"
+                                                        disabled={isBulkExchangingGroups}
+                                                        style={{ height: '38px', padding: '0 16px', borderRadius: '8px', fontSize: '13px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                                        onClick={handleBulkRegistryGroupExchange}
+                                                    >
+                                                        {isBulkExchangingGroups ? (
+                                                            <>
+                                                                <Loader size={14} style={{ animation: 'spin 0.7s linear infinite' }} />
+                                                                <span>Applying...</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Check size={14} />
+                                                                <span>Apply Exchange</span>
+                                                            </>
+                                                        )}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+
                                         <div className="cm-table-container premium-table-wrapper">
                                             <table className="cm-table interactive-table">
                                                 <thead>
                                                     <tr>
+                                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
+                                                            <th style={{ width: '44px', textAlign: 'center' }}>
+                                                                <button
+                                                                    type="button"
+                                                                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                                                                    onClick={() => handleToggleRegistrySelectAll(filteredStudents.map(s => s.id))}
+                                                                    title={filteredStudents.length > 0 && filteredStudents.every(s => selectedRegistryStudentIds.includes(s.id)) ? "Deselect All" : "Select All"}
+                                                                >
+                                                                    {filteredStudents.length > 0 && filteredStudents.every(s => selectedRegistryStudentIds.includes(s.id)) ? (
+                                                                        <CheckSquare size={18} style={{ color: 'var(--primary-color)' }} />
+                                                                    ) : (
+                                                                        <Square size={18} style={{ color: '#94A3B8' }} />
+                                                                    )}
+                                                                </button>
+                                                            </th>
+                                                        )}
                                                         <th style={{ width: '30%' }}>Student Name</th>
                                                         <th style={{ width: '15%' }}>Student ID</th>
                                                         <th style={{ width: '15%' }}>Batch</th>
-                                                        <th style={{ width: '18%' }}>Group</th>
+                                                        {hasCreatedGroups && <th style={{ width: '18%' }}>Group</th>}
                                                         <th style={{ width: '12%' }}>Enrollment</th>
                                                         <th style={{ width: '10%' }}>Manage</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody>
-                                                    {filteredStudents.map(student => (
-                                                        <tr key={student.id}>
+                                                    {filteredStudents.map(student => {
+                                                        const isRegistrySelected = selectedRegistryStudentIds.includes(student.id);
+                                                        return (
+                                                        <tr key={student.id} style={{ background: isRegistrySelected ? '#F5F3FF' : 'transparent' }}>
+                                                            {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
+                                                                <td style={{ textAlign: 'center' }}>
+                                                                    <button
+                                                                        type="button"
+                                                                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                                                                        onClick={() => {
+                                                                            setSelectedRegistryStudentIds(prev =>
+                                                                                isRegistrySelected ? prev.filter(id => id !== student.id) : [...prev, student.id]
+                                                                            );
+                                                                        }}
+                                                                    >
+                                                                        {isRegistrySelected ? (
+                                                                            <CheckSquare size={18} style={{ color: 'var(--primary-color)' }} />
+                                                                        ) : (
+                                                                            <Square size={18} style={{ color: '#CBD5E1' }} />
+                                                                        )}
+                                                                    </button>
+                                                                </td>
+                                                            )}
                                                             <td>
                                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
                                                                     <div>
@@ -4706,6 +4934,7 @@ export const ManageCourse: React.FC = () => {
                                                                     {student.batch || 'No Batch'}
                                                                 </span>
                                                             </td>
+                                                            {hasCreatedGroups && (
                                                             <td>
                                                                 {(userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') ? (
                                                                     <select
@@ -4749,6 +4978,7 @@ export const ManageCourse: React.FC = () => {
                                                                     </span>
                                                                 )}
                                                             </td>
+                                                            )}
                                                             <td>
                                                                 <div style={{ color: '#475569', fontSize: '13px', fontWeight: 500 }}>{student.enrollmentDate}</div>
                                                             </td>
@@ -4794,7 +5024,8 @@ export const ManageCourse: React.FC = () => {
                                                                 </div>
                                                             </td>
                                                         </tr>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </tbody>
                                             </table>
                                         </div>
@@ -6184,6 +6415,22 @@ export const ManageCourse: React.FC = () => {
                                     />
                                 </div>
 
+                                {hasCreatedGroups && (
+                                    <div className="cm-form-group">
+                                        <label>Assign to Group</label>
+                                        <select
+                                            className="admin-input"
+                                            value={enrollForm.group}
+                                            onChange={(e) => setEnrollForm({ ...enrollForm, group: e.target.value })}
+                                        >
+                                            <option value="">Unassigned</option>
+                                            {availableGroups.map(g => (
+                                                <option key={g} value={g}>{g}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+
                                 <div className="cm-modal-footer" style={{ padding: '20px 0 0 0', borderTop: 'none' }}>
                                     <button type="button" className="admin-btn-outline" onClick={() => setShowStudentModal(false)}>Cancel</button>
                                     <button
@@ -7536,7 +7783,9 @@ export const ManageCourse: React.FC = () => {
                                 <UserCheck size={22} />
                             </div>
                             <div>
-                                <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>Coordinator Approval</h2>
+                                <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                                    {userRole === 'director' ? 'Director Approval & Group Assignment' : 'Coordinator Approval'}
+                                </h2>
                                 <p style={{ color: '#64748B', fontSize: '13px', margin: '2px 0 0 0' }}>Assign student to a group for {coordinatorApprovalModal.batchName}</p>
                             </div>
                         </div>
