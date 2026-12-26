@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { LayoutDashboard, FilePlus, FileText, User, Settings, Power, Menu, X } from 'lucide-react';
+import { LayoutDashboard, FileText, User, Settings, Power, Menu, X } from 'lucide-react';
 import { SignOutModal } from '../auth/SignOutModal';
 import { authService } from '../../services/apiService';
 import { getInitials, getAvatarColor, getFullAvatarUrl } from '../../data/mockAdminData';
@@ -77,22 +77,6 @@ export const Sidebar: React.FC = () => {
         return roleStr.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
     };
 
-    const preloadTimeoutRef = useRef<any>(null);
-
-    const handlePreload = (route: string) => {
-        if (preloadTimeoutRef.current) clearTimeout(preloadTimeoutRef.current);
-        preloadTimeoutRef.current = setTimeout(() => {
-            if (route === '/new-course') import('./NewCourseApplication');
-        }, 80); // 80ms intent confirmation delay
-    };
-
-    const handleMouseLeave = () => {
-        if (preloadTimeoutRef.current) {
-            clearTimeout(preloadTimeoutRef.current);
-            preloadTimeoutRef.current = null;
-        }
-    };
-
     return (
         <>
             { }
@@ -160,35 +144,23 @@ export const Sidebar: React.FC = () => {
                  <div className="sidebar-nav-container">
                     <nav className="sidebar-nav">
                         <div className="nav-group">
-                            <a href="#" className={`nav-item ${location.pathname === '/dashboard' || location.pathname === '/' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/dashboard'); }} onMouseEnter={() => handlePreload('/dashboard')} onMouseLeave={handleMouseLeave}>
+                            <a href="#" className={`nav-item ${location.pathname === '/dashboard' || location.pathname === '/' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/dashboard'); }}>
                                 <span className="nav-item-icon"><LayoutDashboard size={18} /></span>
                                 <span className="nav-item-text">Dashboard</span>
                             </a>
-                            <a href="#" className={`nav-item ${location.pathname === '/letter-request' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/letter-request'); }} onMouseEnter={() => handlePreload('/letter-request')} onMouseLeave={handleMouseLeave}>
+                            <a href="#" className={`nav-item ${location.pathname === '/letter-request' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/letter-request'); }}>
                                 <span className="nav-item-icon"><FileText size={18} /></span>
                                 <span className="nav-item-text">Letter Requests</span>
                             </a>
 
-                            <a href="#" className={`nav-item ${location.pathname === '/profile' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/profile'); }} onMouseEnter={() => handlePreload('/profile')} onMouseLeave={handleMouseLeave}>
+                            <a href="#" className={`nav-item ${location.pathname === '/profile' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/profile'); }}>
                                 <span className="nav-item-icon"><User size={18} /></span>
                                 <span className="nav-item-text">Profile</span>
                             </a>
-                            <a href="#" className={`nav-item ${location.pathname === '/settings' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/settings'); }} onMouseEnter={() => handlePreload('/settings')} onMouseLeave={handleMouseLeave}>
+                            <a href="#" className={`nav-item ${location.pathname === '/settings' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/settings'); }}>
                                 <span className="nav-item-icon"><Settings size={18} /></span>
                                 <span className="nav-item-text">Settings</span>
                             </a>
-
-                            <div className="nav-divider"></div>
-
-                            <button
-                                className="nav-item-highlight"
-                                onClick={(e) => { e.preventDefault(); navigate('/new-course'); }}
-                                onMouseEnter={() => handlePreload('/new-course')}
-                                onMouseLeave={handleMouseLeave}
-                            >
-                                <span className="nav-item-icon-highlight"><FilePlus size={16} /></span>
-                                <span className="nav-item-text">Explore Courses</span>
-                            </button>
                         </div>
                     </nav>
 

@@ -580,7 +580,7 @@ function App() {
 
             <Route
               path="/new-course"
-              element={<NewCourseApplication />}
+              element={<Navigate to="/dashboard" replace />}
             />
 
             <Route

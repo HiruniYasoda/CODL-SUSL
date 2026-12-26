@@ -258,21 +258,30 @@
 }
 
 .profile-info-input {
-    padding: 8px 12px;
-    border: 1px solid var(--border-color);
-    border-radius: 6px;
+    padding: 10px 14px;
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--input-radius, 10px);
     font-size: 14px;
-    font-family: 'Inter', sans-serif;
-    color: var(--text-color);
-    background: var(--bg-color);
-    transition: all 0.2s ease;
+    font-family: inherit;
+    font-weight: 500;
+    color: var(--text-dark, var(--text-color));
+    background-color: var(--white, #ffffff);
+    min-height: 44px;
+    box-sizing: border-box;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
     width: 100%;
+}
+
+.profile-info-input:hover {
+    border-color: var(--accent-color, #a78bfa);
 }
 
 .profile-info-input:focus {
     outline: none;
     border-color: var(--primary-color);
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12);
+    background-color: var(--white, #ffffff);
 }
 
 textarea.profile-info-input {
@@ -535,12 +544,18 @@ textarea.profile-info-input {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 10px;
     padding: 10px 14px;
-    background: rgba(243, 244, 246, 0.6);
+    background: var(--surface-1, rgba(243, 244, 246, 0.65));
     border: 1px solid var(--border-color);
-    border-radius: 8px;
-    min-height: 42px;
+    border-radius: var(--input-radius, 10px);
+    min-height: 44px;
     box-sizing: border-box;
+}
+
+.profile-locked-field .profile-info-value {
+    min-width: 0;
+    color: var(--text-gray, #475569);
 }
 
 [data-theme='dark'] .profile-locked-field {
@@ -550,29 +565,25 @@ textarea.profile-info-input {
 .locked-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    font-size: 11px;
-    font-weight: 700;
-    color: #6b7280;
-    background: rgba(107, 114, 128, 0.1);
-    padding: 3px 8px;
-    border-radius: 6px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    color: var(--text-light, #94a3b8);
+    background: rgba(148, 163, 184, 0.14);
+    border-radius: 7px;
+    flex-shrink: 0;
 }
 
 .locked-section-badge {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    font-weight: 700;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
     color: #ef4444;
     background: rgba(239, 68, 68, 0.1);
-    padding: 4px 12px;
-    border-radius: 20px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    border-radius: 8px;
+    flex-shrink: 0;
 }
 
 .profile-warning-banner {

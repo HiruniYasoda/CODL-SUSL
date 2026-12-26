@@ -60,37 +60,55 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 
+const formatTrendAxisTick = (val: string, index: number, totalPoints: number) => {
+    const match = /^([A-Za-z]+)\s+(\d{4})$/.exec(val || '');
+    if (!match) return val;
+    const [, month, year] = match;
+    if (totalPoints <= 12) {
+        return index === 0 || month === 'Jan' ? `${month} '${year.slice(-2)}` : month;
+    }
+    return `${month} '${year.slice(-2)}`;
+};
+
+
 const EnrollmentTrendChart: React.FC<{ data: MonthlyData[] }> = ({ data }) => {
     if (!data || data.length === 0) {
         return (
-            <div style={{ height: '180px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94A3B8' }}>
+            <div className="trend-empty-state">
                 No trend data available
             </div>
         );
     }
 
+    const showAllTicks = data.length <= 12;
+
     return (
-        <div style={{ width: '100%', height: 200 }}>
+        <div className="trend-chart-box">
             <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <AreaChart data={data} margin={{ top: 12, right: 16, left: -18, bottom: 4 }}>
                     <defs>
                         <linearGradient id="colorEnrollment" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="var(--primary-color)" stopOpacity="0.3" />
+                            <stop offset="5%" stopColor="var(--primary-color)" stopOpacity="0.28" />
                             <stop offset="95%" stopColor="var(--primary-color)" stopOpacity="0.0" />
                         </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
                     <XAxis
                         dataKey="month"
+                        interval={showAllTicks ? 0 : 'preserveStartEnd'}
+                        minTickGap={showAllTicks ? 6 : 24}
+                        padding={{ left: 10, right: 10 }}
+                        tickFormatter={(value, index) => formatTrendAxisTick(String(value), index, data.length)}
                         tickLine={false}
                         axisLine={false}
                         dy={10}
                         style={{ fontSize: '11px', fontWeight: 500, fill: '#94A3B8' }}
                     />
                     <YAxis
+                        allowDecimals={false}
                         tickLine={false}
                         axisLine={false}
-                        dx={-5}
+                        dx={-4}
                         style={{ fontSize: '11px', fontWeight: 500, fill: '#94A3B8' }}
                     />
                     <ChartTooltip content={<CustomTooltip />} />
@@ -98,10 +116,10 @@ const EnrollmentTrendChart: React.FC<{ data: MonthlyData[] }> = ({ data }) => {
                         type="monotone"
                         dataKey="count"
                         stroke="var(--primary-color)"
-                        strokeWidth={3}
+                        strokeWidth={2.75}
                         fillOpacity={1}
                         fill="url(#colorEnrollment)"
-                        activeDot={{ r: 6, stroke: '#FFFFFF', strokeWidth: 2, fill: 'var(--primary-color)' }}
+                        activeDot={{ r: 5.5, stroke: '#FFFFFF', strokeWidth: 2, fill: 'var(--primary-color)' }}
                     />
                 </AreaChart>
             </ResponsiveContainer>
@@ -117,7 +135,7 @@ const ProgramLevelChart: React.FC<{ data: LevelData[] }> = ({ data }) => {
 
     if (total === 0) {
         return (
-            <div style={{ height: '160px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94A3B8' }}>
+            <div className="program-empty-state">
                 No active program distribution data
             </div>
         );
@@ -136,9 +154,8 @@ const ProgramLevelChart: React.FC<{ data: LevelData[] }> = ({ data }) => {
     const activeItem = activeIndex !== null ? data[activeIndex] : null;
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', padding: '6px 0' }}>
-            { }
-            <div style={{ width: 180, height: 180, position: 'relative', flexShrink: 0 }}>
+        <div className="program-share-body">
+            <div className="program-donut-wrap">
                 <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                         <Pie
@@ -146,14 +163,14 @@ const ProgramLevelChart: React.FC<{ data: LevelData[] }> = ({ data }) => {
                             cx="50%"
                             cy="50%"
                             innerRadius={52}
-                            outerRadius={75}
+                            outerRadius={74}
                             paddingAngle={4}
                             dataKey="count"
                             nameKey="level"
                             onMouseEnter={onPieEnter}
                             onMouseLeave={onPieLeave}
                         >
-                            {data.map((entry, index) => (
+                            {data.map((_, index) => (
                                 <Cell
                                     key={`cell-${index}`}
                                     fill={COLORS[index % COLORS.length]}
@@ -161,7 +178,7 @@ const ProgramLevelChart: React.FC<{ data: LevelData[] }> = ({ data }) => {
                                         outline: 'none',
                                         transition: 'all 0.2s',
                                         cursor: 'pointer',
-                                        transform: activeIndex === index ? 'scale(1.05)' : 'scale(1)',
+                                        transform: activeIndex === index ? 'scale(1.04)' : 'scale(1)',
                                         transformOrigin: 'center'
                                     }}
                                 />
@@ -170,41 +187,39 @@ const ProgramLevelChart: React.FC<{ data: LevelData[] }> = ({ data }) => {
                     </PieChart>
                 </ResponsiveContainer>
 
-                <div style={{
-                    position: 'absolute',
-                    top: '50%',
-                    left: '50%',
-                    transform: 'translate(-50%, -50%)',
-                    textAlign: 'center',
-                    pointerEvents: 'none'
-                }}>
-                    <div style={{ fontSize: '22px', fontWeight: 800, color: '#0F172A', lineHeight: 1 }}>
+                <div className="program-donut-center">
+                    <div className="program-donut-value">
                         {activeItem ? activeItem.count : total}
                     </div>
-                    <div style={{ fontSize: '10px', fontWeight: 700, color: '#64748B', marginTop: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    <div className="program-donut-label">
                         {activeItem ? activeItem.level : 'Students'}
                     </div>
                 </div>
             </div>
 
-            { }
-            <div className="doughnut-legend-grid" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', marginTop: '4px' }}>
+            <div className="program-legend-list">
                 {data.map((entry, index) => {
                     const percent = total > 0 ? Math.round((entry.count / total) * 100) : 0;
+                    const isHighlighted = activeIndex === index;
+                    const isDimmed = activeIndex !== null && activeIndex !== index;
                     return (
                         <div
-                            className="legend-item"
-                            key={index}
-                            style={{
-                                opacity: activeIndex !== null && activeIndex !== index ? 0.4 : 1,
-                                transition: 'opacity 0.2s',
-                                justifyContent: 'center'
-                            }}
+                            className={`program-legend-row ${isHighlighted ? 'active' : ''}`}
+                            key={entry.level || index}
+                            style={{ opacity: isDimmed ? 0.45 : 1 }}
+                            onMouseEnter={() => setActiveIndex(index)}
+                            onMouseLeave={() => setActiveIndex(null)}
                         >
-                            <span className="legend-badge" style={{ backgroundColor: COLORS[index % COLORS.length] }}></span>
-                            <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155', lineHeight: 1.2 }}>{entry.level}</span>
-                                <span style={{ fontSize: '11px', color: '#64748B' }}>{entry.count} ({percent}%)</span>
+                            <div className="program-legend-left">
+                                <span
+                                    className="program-legend-dot"
+                                    style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                                />
+                                <span className="program-legend-name">{entry.level}</span>
+                            </div>
+                            <div className="program-legend-metrics">
+                                <span className="program-legend-count">{entry.count}</span>
+                                <span className="program-legend-percent">{percent}%</span>
                             </div>
                         </div>
                     );
@@ -629,13 +644,13 @@ export const AdminDashboard: React.FC = () => {
             </div>
 
             { }
-            <div className="admin-dashboard-grid" style={{ gridTemplateColumns: '2.1fr 1fr', marginBottom: '28px' }}>
-                <div className="admin-card">
-                    <div className="admin-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div className="admin-dashboard-grid trend-share-grid">
+                <div className="admin-card admin-trend-card">
+                    <div className="admin-card-header trend-card-header">
                         <h2><TrendingUp size={20} /> Student Enrollment Trend</h2>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                        <div className="trend-header-controls">
                             <span className="admin-count-badge">{getTimeframeLabel()}</span>
-                            <div style={{ display: 'flex', background: '#F1F5F9', padding: '4px', borderRadius: '8px', gap: '2px' }}>
+                            <div className="timeframe-pill-group">
                                 {['1m', '3m', '6m', '1y', '2y', '3y'].map(tf => {
                                     const labels: Record<string, string> = {
                                         '1m': '1M', '3m': '3M', '6m': '6M', '1y': '1Y', '2y': '2Y', '3y': '3Y'
@@ -643,18 +658,9 @@ export const AdminDashboard: React.FC = () => {
                                     return (
                                         <button
                                             key={tf}
+                                            type="button"
+                                            className={`timeframe-pill-btn ${selectedTimeframe === tf ? 'active' : ''}`}
                                             onClick={() => setSelectedTimeframe(tf)}
-                                            style={{
-                                                border: 'none',
-                                                background: selectedTimeframe === tf ? 'var(--primary-color)' : 'transparent',
-                                                color: selectedTimeframe === tf ? '#FFFFFF' : '#64748B',
-                                                padding: '4px 10px',
-                                                borderRadius: '6px',
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                cursor: 'pointer',
-                                                transition: 'all 0.15s ease'
-                                            }}
                                         >
                                             {labels[tf]}
                                         </button>
@@ -666,8 +672,7 @@ export const AdminDashboard: React.FC = () => {
                     <EnrollmentTrendChart data={getFilteredTrendData()} />
                 </div>
 
-                { }
-                <div className="admin-card">
+                <div className="admin-card admin-program-card">
                     <div className="admin-card-header">
                         <h2><BookOpen size={20} /> Academic Program Share</h2>
                     </div>
