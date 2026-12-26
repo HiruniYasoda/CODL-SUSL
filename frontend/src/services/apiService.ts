@@ -4,7 +4,7 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 
 const api = axios.create({
     baseURL: API_BASE_URL,
-    timeout: 60000, 
+    timeout: 60000,
     headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -62,7 +62,7 @@ export const cachedGet = async (url: string, options?: { ttl?: number; forceRefr
         }
     }
     const response = await api.get(url);
-    
+
     // FIFO Eviction Policy to limit memory growth
     if (apiCache.size >= MAX_CACHE_SIZE) {
         const oldestKey = apiCache.keys().next().value;
@@ -217,8 +217,16 @@ export const courseService = {
         const response = await api.get(`/courses/${courseId}/students`);
         return response.data;
     },
-    enrollStudent: async (courseId: string, data: { student_id: string; batch?: string }) => {
+    enrollStudent: async (courseId: string, data: { student_id: string; batch?: string; group?: string }) => {
         const response = await api.post(`/courses/${courseId}/enroll`, data);
+        return response.data;
+    },
+    updateStudentGroup: async (courseId: string | number, studentId: string | number, group: string | null) => {
+        const response = await api.put(`/courses/${courseId}/students/${studentId}/group`, { group });
+        return response.data;
+    },
+    exchangeStudentGroup: async (courseId: string | number, data: { target_group: string; reason?: string }) => {
+        const response = await api.post(`/student/courses/${courseId}/exchange-group`, data);
         return response.data;
     },
     unenrollStudent: async (courseId: string, studentId: string) => {
@@ -229,7 +237,7 @@ export const courseService = {
         return cachedGet(`/student/courses/${courseId}/materials`, { forceRefresh: options?.refresh });
     },
     getManageCourseData: async (courseId: string, options?: { signal?: AbortSignal; refresh?: boolean }) => {
-        const response = await api.get(`/manage-course/${courseId}`, { 
+        const response = await api.get(`/manage-course/${courseId}`, {
             signal: options?.signal,
             params: options?.refresh ? { refresh: 'true' } : undefined
         });
@@ -272,6 +280,18 @@ export const batchService = {
         });
         clearApiCache('materials');
         return response.data;
+    },
+    manageGroups: async (courseId: string | number, batchId: string | number, data: { groups: string[]; assignments?: { student_id: string | number; group: string | null }[] }) => {
+        const response = await api.post(`/courses/${courseId}/batches/${batchId}/groups`, data);
+        return response.data;
+    },
+    getGroupRequests: async (courseId: string | number, batchId: string | number) => {
+        const response = await api.get(`/courses/${courseId}/batches/${batchId}/group-requests`);
+        return response.data;
+    },
+    resolveGroupRequest: async (courseId: string | number, batchId: string | number, requestId: string | number, data: { action: 'approve' | 'reject'; comment?: string }) => {
+        const response = await api.post(`/courses/${courseId}/batches/${batchId}/group-requests/${requestId}/resolve`, data);
+        return response.data;
     }
 };
 
@@ -304,7 +324,7 @@ export const courseApplicationService = {
         const response = await api.post('/public/course-applications/check-nic', { nic });
         return response.data;
     },
-    approve: async (id: string, data?: any) => {
+    approve: async (id: string, data?: { comment?: string; documents_verified?: any; group?: string | null }) => {
         const response = await api.post(`/course-applications/${id}/approve`, data);
         return response.data;
     },
@@ -498,14 +518,33 @@ export const announcementService = {
         const response = await api.get('/announcements', { params });
         return response.data;
     },
-    create: async (data: {
+    create: async (data: FormData | {
         course_id?: number | null;
         batch?: string | null;
+        group?: string | null;
         title: string;
         desc: string;
         type: string;
+        file?: File | null;
+        attachment_url?: string | null;
+        attachment_name?: string | null;
+        attachment_size?: string | null;
     }) => {
-        const response = await api.post('/announcements', data);
+        let payload: any = data;
+        let config: any = {};
+        if (!(data instanceof FormData) && (data as any).file) {
+            const formData = new FormData();
+            Object.entries(data).forEach(([key, value]) => {
+                if (value !== null && value !== undefined) {
+                    formData.append(key, value as any);
+                }
+            });
+            payload = formData;
+            config = { headers: { 'Content-Type': 'multipart/form-data' } };
+        } else if (data instanceof FormData) {
+            config = { headers: { 'Content-Type': 'multipart/form-data' } };
+        }
+        const response = await api.post('/announcements', payload, config);
         return response.data;
     },
     delete: async (id: string | number) => {
@@ -645,7 +684,7 @@ export const aiAnalyticsService = {
     },
     syncGoogleSheet: async (data?: { type?: 'student' | 'industry'; url?: string }) => {
         const response = await api.post('/admin/ai-analytics/sync-sheet', data || {}, {
-            timeout: 300000 
+            timeout: 300000
         });
         return response.data;
     },

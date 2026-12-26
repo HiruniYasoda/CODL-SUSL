@@ -944,15 +944,15 @@ class AIAnalyticsController extends Controller
             \Log::warning("file_get_contents download failed: " . $e->getMessage());
         }
 
-        // Try Method 3: System curl.exe execution as final bulletproof fallback
+        // Try Method 3: System curl execution as final bulletproof fallback
+        // Use 'curl.exe' on Windows (local dev), plain 'curl' on Linux (Render/production)
         try {
+            $curlBin = PHP_OS_FAMILY === 'Windows' ? 'curl.exe' : 'curl';
             $escapedUrl = escapeshellarg($url);
             $tempFile = tempnam(sys_get_temp_dir(), 'csv_sync');
             $escapedTemp = escapeshellarg($tempFile);
-            
-            // Execute system curl
-            exec("curl.exe -L -k -s -o {$escapedTemp} {$escapedUrl}", $output, $returnVar);
-            
+
+            exec("{$curlBin} -L -k -s -o {$escapedTemp} {$escapedUrl}", $output, $returnVar);
             if ($returnVar === 0 && file_exists($tempFile)) {
                 $data = file_get_contents($tempFile);
                 @unlink($tempFile);

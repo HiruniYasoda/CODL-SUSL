@@ -54,6 +54,7 @@ export const ManageExamStudents: React.FC = () => {
     const [deleteAppId, setDeleteAppId] = useState<string | number | null>(null);
 
 
+
     const [showDetailsModal, setShowDetailsModal] = useState(false);
     const [selectedAppDetails, setSelectedAppDetails] = useState<any | null>(null);
 

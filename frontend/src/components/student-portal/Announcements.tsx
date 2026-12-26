@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, Calendar, ChevronLeft, ChevronRight, Info, Megaphone, MessageSquare } from 'lucide-react';
+import { Bell, Calendar, ChevronLeft, ChevronRight, Info, Megaphone, MessageSquare, FileText, Download } from 'lucide-react';
 import { announcementService } from '../../services/apiService';
 import './Announcements.css';
 
@@ -9,6 +9,9 @@ interface GlobalAnn {
     date: string;
     desc: string;
     type?: 'Important' | 'Update' | 'General' | 'Notice';
+    attachment_url?: string | null;
+    attachment_name?: string | null;
+    attachment_size?: string | null;
 }
 
 export const Announcements: React.FC = () => {
@@ -35,7 +38,10 @@ export const Announcements: React.FC = () => {
                                 month: 'short',
                                 day: 'numeric',
                                 year: 'numeric'
-                            })
+                            }),
+                            attachment_url: ann.attachment_url,
+                            attachment_name: ann.attachment_name,
+                            attachment_size: ann.attachment_size
                         }));
                         setAnnouncements(globalOnly);
                         return;
@@ -53,7 +59,10 @@ export const Announcements: React.FC = () => {
                         month: 'short',
                         day: 'numeric',
                         year: 'numeric'
-                    })
+                    }),
+                    attachment_url: ann.attachment_url,
+                    attachment_name: ann.attachment_name,
+                    attachment_size: ann.attachment_size
                 }));
                 setAnnouncements(globalOnly);
             } catch (err) {
@@ -210,37 +219,52 @@ export const Announcements: React.FC = () => {
                                             <span>{ann.date}</span>
                                         </div>
                                     </div>
-
-                                    <div className="ann-card-content">
-                                        <h3 className="ann-card-title">{ann.title}</h3>
-                                        <p className="ann-card-desc">{ann.desc}</p>
-                                    </div>
-                                </article>
+    <div className="ann-card-content">
+        <h3 className="ann-card-title">{ann.title}</h3>
+        <p className="ann-card-desc">{ann.desc}</p>
+        {ann.attachment_url && (
+            <div className="ann-student-attachment-row">
+                <a
+                    href={ann.attachment_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ann-student-attachment-chip"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <FileText size={13} className="chip-file-icon" />
+                    <span className="chip-name">{ann.attachment_name || 'Download Attached Document'}</span>
+                    {ann.attachment_size && <span className="chip-size">({ann.attachment_size})</span>}
+                    <Download size={12} className="chip-download-icon" />
+                </a>
+            </div>
+        )}
+    </div>
+                                </article >
                             );
                         })}
-                    </div>
+                    </div >
 
-                    {total > 1 && (
-                        <div className="ann-dots" role="tablist" aria-label="Select announcement">
-                            {announcements.map((item, idx) => (
-                                <button
-                                    key={item.id ?? idx}
-                                    type="button"
-                                    className={`ann-dot ${idx === currentIndex ? 'active' : ''}`}
-                                    onClick={() => setCurrentIndex(idx)}
-                                    aria-label={`View announcement ${idx + 1}`}
-                                    aria-selected={idx === currentIndex}
-                                />
-                            ))}
-                        </div>
-                    )}
+    { total > 1 && (
+        <div className="ann-dots" role="tablist" aria-label="Select announcement">
+            {announcements.map((item, idx) => (
+                <button
+                    key={item.id ?? idx}
+                    type="button"
+                    className={`ann-dot ${idx === currentIndex ? 'active' : ''}`}
+                    onClick={() => setCurrentIndex(idx)}
+                    aria-label={`View announcement ${idx + 1}`}
+                    aria-selected={idx === currentIndex}
+                />
+            ))}
+        </div>
+    )}
                 </>
             ) : (
-                <div className="ann-empty-card">
-                    <Info size={22} />
-                    <span>No active announcements published yet.</span>
-                </div>
-            )}
-        </section>
+    <div className="ann-empty-card">
+        <Info size={22} />
+        <span>No active announcements published yet.</span>
+    </div>
+)}
+        </section >
     );
 };

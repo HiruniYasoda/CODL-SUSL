@@ -361,9 +361,7 @@ export const UserManagement: React.FC = () => {
             return;
         }
 
-
         const headers = ['Registration Number', 'Full Name', 'Display Name', 'Email', 'NIC', 'Phone', 'Role', 'Status', 'Joined Date'];
-
 
         const csvRows = users.map(user => [
             `"${user.studentNumber || ''}"`,

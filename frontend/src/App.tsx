@@ -59,6 +59,8 @@ const AIAnalytics = lazy(() => import('./components/admin-portal/AIAnalytics').t
 const ManageForms = lazy(() => import('./components/admin-portal/ManageForms').then(m => ({ default: m.ManageForms })));
 const AdminAnnouncements = lazy(() => import('./components/admin-portal/AdminAnnouncements').then(m => ({ default: m.AdminAnnouncements })));
 const ActivityLogs = lazy(() => import('./components/admin-portal/ActivityLogs').then(m => ({ default: m.ActivityLogs })));
+const BatchGroupManagement = lazy(() => import('./components/admin-portal/BatchGroupManagement').then(m => ({ default: m.BatchGroupManagement })));
+const BatchGroupExchangeRequests = lazy(() => import('./components/admin-portal/BatchGroupExchangeRequests').then(m => ({ default: m.BatchGroupExchangeRequests })));
 
 import { systemSettingService } from './services/apiService';
 const MaintenancePage = lazy(() => import('./components/common/MaintenancePage').then(m => ({ default: m.MaintenancePage })));
@@ -98,10 +100,6 @@ const PageLoader = () => (
     `}</style>
   </div>
 );
-
-
-
-
 
 const LayoutWithSidebar = () => {
   const location = useLocation();
@@ -158,6 +156,25 @@ const AdminLayout = () => {
 
   if (!token || !adminRole) {
     return <Navigate to="/staff/login" replace state={{ from: location }} />;
+  }
+
+  if (isMobile) {
+    return (
+      <div className="admin-mobile-block">
+        <div className="admin-mobile-block-card">
+          <div className="admin-mobile-block-icon">
+            <Monitor size={48} />
+          </div>
+          <h2>Desktop Screen Required</h2>
+          <p>
+            The CODL SUSL Admin Portal is optimized for desktop computers and larger screens to manage courses, applications, and analytics securely.
+          </p>
+          <div className="admin-mobile-block-footer">
+            Please open this portal on a device with a screen width of at least 1024px.
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -527,6 +544,14 @@ function App() {
             <Route
               path="courses/manage/:id/exams/:examId/students"
               element={<ManageExamStudents />}
+            />
+            <Route
+              path="courses/manage/:id/batches/:batchId/groups"
+              element={<BatchGroupManagement />}
+            />
+            <Route
+              path="courses/manage/:id/batches/:batchId/exchange-requests"
+              element={<BatchGroupExchangeRequests />}
             />
 
 

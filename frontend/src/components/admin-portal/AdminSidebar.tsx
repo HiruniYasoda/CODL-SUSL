@@ -132,8 +132,11 @@ export const AdminSidebar: React.FC = () => {
             path: '/admin/settings',
         },
     ].filter(item => {
-        if (user?.role === 'coordinator' || user?.role === 'secretary') {
-            return !['Dashboard', 'Announcements', 'Track Student', 'AI Analytics', 'User Management'].includes(item.label);
+        if (user?.role === 'secretary') {
+            return !['Dashboard', 'Track Student', 'AI Analytics', 'User Management'].includes(item.label);
+        }
+        if (user?.role === 'coordinator') {
+            return !['Dashboard', 'Track Student', 'AI Analytics', 'User Management'].includes(item.label);
         }
         if (user?.role === 'lecturer') {
             return !['Dashboard', 'Announcements', 'Track Student', 'AI Analytics', 'User Management', 'Letter Requests'].includes(item.label);
