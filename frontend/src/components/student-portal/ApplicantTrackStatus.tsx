@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FileText, Clock, ShieldAlert, CheckCircle2, ArrowLeft, XCircle, Search, FileSearch } from 'lucide-react';
+import { FileText, Clock, ShieldAlert, CheckCircle2, ArrowLeft, XCircle, Search, FileSearch, ChevronDown, Calendar, Layers, GraduationCap, ClipboardCheck } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { ContentLoader } from '../common/ContentLoader';
 import { courseApplicationService } from '../../services/apiService';
@@ -14,7 +14,9 @@ export const ApplicantTrackStatus: React.FC = () => {
     const [applications, setApplications] = useState<any[]>(
         locationState?.application ? [locationState.application] : []
     );
-    const [application, setApplication] = useState<any>(locationState?.application || null);
+    const [expandedAppId, setExpandedAppId] = useState<string | number | null>(
+        locationState?.application?.id ?? null
+    );
     const [nicInput, setNicInput] = useState<string>(locationState?.nic || sessionStorage.getItem('trackedNic') || '');
     const [lookupError, setLookupError] = useState<string>('');
     const [isSearching, setIsSearching] = useState<boolean>(false);
@@ -351,15 +353,15 @@ export const ApplicantTrackStatus: React.FC = () => {
                     ? data.applications
                     : [data.application];
                 setApplications(list);
-                setApplication(data.application);
+                setExpandedAppId(list[0]?.id ?? null);
             } else {
                 setApplications([]);
-                setApplication(null);
+                setExpandedAppId(null);
                 setLookupError('No application found for the provided NIC number.');
             }
         } catch (error: any) {
             setApplications([]);
-            setApplication(null);
+            setExpandedAppId(null);
             setLookupError(error.response?.data?.message || 'No application found for the provided NIC number.');
         } finally {
             setIsSearching(false);
@@ -388,7 +390,7 @@ export const ApplicantTrackStatus: React.FC = () => {
                 const apps = await courseApplicationService.getMyApplications();
                 if (apps && apps.length > 0) {
                     setApplications(apps);
-                    setApplication(apps[0]);
+                    setExpandedAppId(apps[0]?.id ?? null);
                 }
             } catch (error) {
                 console.error("Failed to fetch application", error);
@@ -436,7 +438,7 @@ export const ApplicantTrackStatus: React.FC = () => {
         </div>
     );
 
-    if (!application) {
+    if (applications.length === 0) {
         return (
             <div className="applicant-view-container">
                 <button className="back-btn" onClick={() => navigate(isAuthenticated ? '/applicant-dashboard' : '/login')}>
@@ -487,51 +489,53 @@ export const ApplicantTrackStatus: React.FC = () => {
         };
     };
 
-    const approvalLevel = application.approval_level || 0;
-    const isRejected = application.status === 'rejected';
-    const activeStatusMeta = getAppStatusMeta(application);
+    const buildSteps = (app: any) => {
+        const approvalLevel = app.approval_level || 0;
+        const isRejected = app.status === 'rejected';
+        return [
+            {
+                id: 1,
+                title: 'Application Submitted',
+                description: 'Your application has been received successfully.',
+                date: new Date(app.created_at).toLocaleDateString(),
+                status: 'completed',
+                icon: <FileText size={20} />
+            },
+            {
+                id: 2,
+                title: 'Document Verification (Secretary)',
+                description: 'Please bring original and verified copies of your NIC, Birth Certificate, and O/L & A/L certificates to the CODL branch.',
+                date: approvalLevel >= 1 ? new Date(app.secretary_approved_at || Date.now()).toLocaleDateString() : 'Pending',
+                status: isRejected && approvalLevel === 0 ? 'rejected' : (approvalLevel >= 1 ? 'completed' : 'pending'),
+                icon: <Clock size={20} />,
+                rejectReason: isRejected && approvalLevel === 0 ? app.secretary_comment : null
+            },
+            {
+                id: 3,
+                title: 'Coordinator Approval',
+                description: 'Your qualifications are being reviewed by the Course Coordinator.',
+                date: approvalLevel >= 2 ? new Date(app.coordinator_approved_at || Date.now()).toLocaleDateString() : 'Pending',
+                status: isRejected && approvalLevel === 1 ? 'rejected' : (approvalLevel >= 2 ? 'completed' : 'pending'),
+                icon: <Clock size={20} />,
+                rejectReason: isRejected && approvalLevel === 1 ? app.coordinator_comment : null
+            },
+            {
+                id: 4,
+                title: 'Final Director Approval & Account Generation',
+                description: 'Final review by the Director. Once approved, your student account will be generated.',
+                date: approvalLevel >= 3 ? new Date(app.director_approved_at || Date.now()).toLocaleDateString() : 'Pending',
+                status: isRejected && approvalLevel === 2 ? 'rejected' : (approvalLevel >= 3 ? 'completed' : 'pending'),
+                icon: <ShieldAlert size={20} />,
+                credentials: approvalLevel >= 3 ? {
+                    regNo: app.generated_student_number,
+                    password: app.applicant_nic
+                } : null,
+                rejectReason: isRejected && approvalLevel === 2 ? app.director_comment : null
+            }
+        ];
+    };
 
-    const steps = [
-        {
-            id: 1,
-            title: 'Application Submitted',
-            description: 'Your application has been received successfully.',
-            date: new Date(application.created_at).toLocaleDateString(),
-            status: 'completed',
-            icon: <FileText size={20} />
-        },
-        {
-            id: 2,
-            title: 'Document Verification (Secretary)',
-            description: 'Please bring original and verified copies of your NIC, Birth Certificate, and O/L & A/L certificates to the CODL branch.',
-            date: approvalLevel >= 1 ? new Date(application.secretary_approved_at || Date.now()).toLocaleDateString() : 'Pending',
-            status: isRejected && approvalLevel === 0 ? 'rejected' : (approvalLevel >= 1 ? 'completed' : 'pending'),
-            icon: <Clock size={20} />,
-            rejectReason: isRejected && approvalLevel === 0 ? application.secretary_comment : null
-        },
-        {
-            id: 3,
-            title: 'Coordinator Approval',
-            description: 'Your qualifications are being reviewed by the Course Coordinator.',
-            date: approvalLevel >= 2 ? new Date(application.coordinator_approved_at || Date.now()).toLocaleDateString() : 'Pending',
-            status: isRejected && approvalLevel === 1 ? 'rejected' : (approvalLevel >= 2 ? 'completed' : 'pending'),
-            icon: <Clock size={20} />,
-            rejectReason: isRejected && approvalLevel === 1 ? application.coordinator_comment : null
-        },
-        {
-            id: 4,
-            title: 'Final Director Approval & Account Generation',
-            description: 'Final review by the Director. Once approved, your student account will be generated.',
-            date: approvalLevel >= 3 ? new Date(application.director_approved_at || Date.now()).toLocaleDateString() : 'Pending',
-            status: isRejected && approvalLevel === 2 ? 'rejected' : (approvalLevel >= 3 ? 'completed' : 'pending'),
-            icon: <ShieldAlert size={20} />,
-            credentials: approvalLevel >= 3 ? {
-                regNo: application.generated_student_number,
-                password: application.applicant_nic
-            } : null,
-            rejectReason: isRejected && approvalLevel === 2 ? application.director_comment : null
-        }
-    ];
+    const primaryNic = applications[0]?.applicant_nic || nicInput;
 
     return (
         <div className="applicant-view-container">
@@ -551,189 +555,209 @@ export const ApplicantTrackStatus: React.FC = () => {
                     fontSize: '14px',
                     fontWeight: 500
                 }}>
-                    Your application has been submitted! You can return to the login portal anytime and check your status using your NIC number (<strong>{application.applicant_nic}</strong>).
+                    Your application has been submitted! You can return to the login portal anytime and check your status using your NIC number (<strong>{primaryNic}</strong>).
                 </div>
             )}
 
-            {applications.length > 0 && (
-                <div className="card-box applicant-list-card">
-                    <div className="applicant-list-header">
+            <div className="applications-accordion-section">
+                <div className="applicant-list-header" style={{ marginBottom: '16px' }}>
+                    <div>
+                        <h3 className="section-title" style={{ fontSize: '20px' }}>
+                            Submitted Applications ({applications.length})
+                        </h3>
+                        <p className="applicant-list-subtitle">
+                            Click any application card to view its progress timeline and download details.
+                        </p>
+                    </div>
+                </div>
+
+                <div className="applications-accordion-list">
+                    {applications.map((appItem: any) => {
+                        const isExpanded = expandedAppId === appItem.id;
+                        const statusMeta = getAppStatusMeta(appItem);
+                        const itemAppId = `APP-${new Date(appItem.created_at).getFullYear()}-${String(appItem.id).padStart(4, '0')}`;
+                        const steps = buildSteps(appItem);
+                        const completedStages = appItem.status === 'rejected'
+                            ? Math.min(4, (appItem.approval_level || 0) + 1)
+                            : Math.min(4, (appItem.approval_level || 0) + 1);
+                        const statusKey = appItem.status === 'rejected'
+                            ? 'rejected'
+                            : ((appItem.approval_level || 0) >= 3 || appItem.status === 'approved' ? 'approved' : 'review');
+
+                        return (
+                            <div
+                                key={appItem.id}
+                                className={`app-accordion-card status-${statusKey} ${isExpanded ? 'expanded' : ''}`}
+                            >
+                                <button
+                                    type="button"
+                                    className="app-accordion-header"
+                                    onClick={() => setExpandedAppId(isExpanded ? null : appItem.id)}
+                                    aria-expanded={isExpanded}
+                                >
+                                    <div className="app-accordion-left">
+                                        <div className="app-accordion-course-icon">
+                                            <GraduationCap size={20} />
+                                        </div>
+                                        <div className="app-accordion-summary">
+                                            <div className="app-accordion-meta-row">
+                                                <span className="app-accordion-id">{itemAppId}</span>
+                                                <span className="app-accordion-meta-item">
+                                                    <Calendar size={13} /> {new Date(appItem.created_at).toLocaleDateString()}
+                                                </span>
+                                                <span className="app-accordion-meta-item">
+                                                    <Layers size={13} /> {appItem.batch?.name || 'N/A'}
+                                                </span>
+                                            </div>
+                                            <h4 className="app-accordion-course">
+                                                {appItem.course?.title || 'Unknown Course'}
+                                            </h4>
+                                        </div>
+                                    </div>
+
+                                    <div className="app-accordion-right">
+                                        <div className="app-mini-progress" title={`Stage ${completedStages} of 4`}>
+                                            <div className="app-mini-progress-bars">
+                                                {[1, 2, 3, 4].map((stageNum) => {
+                                                    const isRejectedStage = appItem.status === 'rejected' && stageNum === (appItem.approval_level || 0) + 2;
+                                                    const isDoneStage = stageNum <= completedStages;
+                                                    return (
+                                                        <span
+                                                            key={stageNum}
+                                                            className={`mini-bar ${isRejectedStage ? 'rejected' : (isDoneStage ? 'done' : '')}`}
+                                                        />
+                                                    );
+                                                })}
+                                            </div>
+                                            <span className="app-mini-progress-label">Stage {completedStages}/4</span>
+                                        </div>
+                                        <span className="status-badge-inline app-status-pill" style={statusMeta.style}>
+                                            <span className="status-pill-dot" />
+                                            {statusMeta.text}
+                                        </span>
+                                        <span className={`app-accordion-chevron ${isExpanded ? 'rotated' : ''}`}>
+                                            <ChevronDown size={18} />
+                                        </span>
+                                    </div>
+                                </button>
+
+                                {isExpanded && (
+                                    <div className="app-accordion-body">
+                                        <div className="app-accordion-body-top">
+                                            <span className="app-body-stage-hint">
+                                                Approval Timeline ({completedStages} of 4 stages completed)
+                                            </span>
+                                            <button
+                                                type="button"
+                                                className="app-pdf-outline-btn"
+                                                onClick={() => handleDownloadApplication(appItem)}
+                                            >
+                                                <FileText size={16} /> Download Filled Application (PDF)
+                                            </button>
+                                        </div>
+
+                                        <div className="timeline-container">
+                                            {steps.map((step, index) => (
+                                                <div className={`timeline-step ${step.status}`} key={step.id}>
+                                                    <div className="step-indicator">
+                                                        <div className="step-icon">
+                                                            {step.status === 'completed' ? <CheckCircle2 size={20} /> : (step.status === 'rejected' ? <XCircle size={20} /> : step.icon)}
+                                                        </div>
+                                                        {index < steps.length - 1 && <div className="step-line"></div>}
+                                                    </div>
+                                                    <div className="step-content">
+                                                        <div className="step-title-row">
+                                                            <h4 className="step-title">{step.title}</h4>
+                                                            <span className="step-date">{step.date}</span>
+                                                        </div>
+                                                        <p className="step-desc">{step.description}</p>
+
+                                                        {step.status === 'rejected' && (
+                                                            <div style={{
+                                                                marginTop: '10px',
+                                                                padding: '10px 14px',
+                                                                backgroundColor: '#FEF2F2',
+                                                                border: '1px solid #FECDD3',
+                                                                borderRadius: '8px',
+                                                                color: '#9F1239',
+                                                                fontSize: '13px',
+                                                                fontWeight: 500,
+                                                                lineHeight: 1.5,
+                                                                textAlign: 'left'
+                                                            }}>
+                                                                <strong style={{ color: '#E11D48' }}>Rejection Reason:</strong> {step.rejectReason || 'No reason provided. Please contact the CODL registry for details.'}
+                                                            </div>
+                                                        )}
+
+                                                        {step.credentials && (
+                                                            <div className="credentials-box" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', padding: '16px', borderRadius: '8px', marginTop: '12px', marginBottom: '12px' }}>
+                                                                <h4 style={{ margin: '0 0 10px 0', color: '#16A34A', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                                    <CheckCircle2 size={18} /> Student Account Created!
+                                                                </h4>
+                                                                <p style={{ margin: '0 0 6px 0', color: '#0F172A' }}><strong>Reg no (Index No):</strong> {step.credentials.regNo}</p>
+                                                                <p style={{ margin: '0 0 10px 0', color: '#0F172A' }}><strong>Password:</strong> {step.credentials.password} <em>(Your NIC)</em></p>
+                                                                <p style={{ margin: '0', fontSize: '13px', color: '#475569', lineHeight: '1.5' }}>
+                                                                    You can change your password in account settings after logging in.
+                                                                </p>
+
+                                                                <button
+                                                                    className="btn-primary"
+                                                                    onClick={() => {
+                                                                        sessionStorage.removeItem('token');
+                                                                        sessionStorage.removeItem('user');
+                                                                        sessionStorage.removeItem('adminRole');
+                                                                        navigate('/login');
+                                                                    }}
+                                                                    style={{ marginTop: '14px', width: '100%', padding: '11px', display: 'flex', justifyContent: 'center', alignItems: 'center' }}
+                                                                >
+                                                                    Log into Student Portal
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+
+                <div className="card-box info-card applicant-shared-info-card">
+                    <div className="shared-info-header">
+                        <div className="shared-info-icon">
+                            <ClipboardCheck size={20} />
+                        </div>
                         <div>
-                            <h3 className="section-title" style={{ fontSize: '20px' }}>
-                                Submitted Applications ({applications.length})
-                            </h3>
-                            <p className="applicant-list-subtitle">
-                                Select an application from the list below to view its progress and details.
+                            <h3>Next Steps & Required Documents</h3>
+                            <p style={{ margin: 0 }}>
+                                Once approved by all levels, your official <strong>Registration Number</strong> and <strong>Password</strong> will be issued to log into the Student Portal.
                             </p>
                         </div>
                     </div>
 
-                    <div className="applicant-list-table-wrapper">
-                        <table className="applicant-list-table">
-                            <thead>
-                                <tr>
-                                    <th>Application ID</th>
-                                    <th>Course</th>
-                                    <th>Batch</th>
-                                    <th>Submitted Date</th>
-                                    <th>Status</th>
-                                    <th></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {applications.map((appItem: any) => {
-                                    const isSelected = appItem.id === application.id;
-                                    const statusMeta = getAppStatusMeta(appItem);
-                                    const itemAppId = `APP-${new Date(appItem.created_at).getFullYear()}-${String(appItem.id).padStart(4, '0')}`;
-                                    return (
-                                        <tr
-                                            key={appItem.id}
-                                            className={isSelected ? 'selected-app-row' : ''}
-                                            onClick={() => setApplication(appItem)}
-                                        >
-                                            <td className="app-id-cell">{itemAppId}</td>
-                                            <td className="app-course-cell">{appItem.course?.title || 'Unknown Course'}</td>
-                                            <td>{appItem.batch?.name || 'N/A'}</td>
-                                            <td>{new Date(appItem.created_at).toLocaleDateString()}</td>
-                                            <td>
-                                                <span className="status-badge-inline applicant-table-badge" style={statusMeta.style}>
-                                                    {statusMeta.text}
-                                                </span>
-                                            </td>
-                                            <td style={{ textAlign: 'right' }}>
-                                                <button
-                                                    type="button"
-                                                    className={`applicant-select-btn ${isSelected ? 'active' : ''}`}
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setApplication(appItem);
-                                                    }}
-                                                >
-                                                    {isSelected ? 'Selected' : 'View Status'}
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            )}
-
-            <div className="content-grid">
-                { }
-                <div className="tracking-section card-box">
-                    <div className="section-header">
-                        <h3 className="section-title">Application Status</h3>
-                        <span className="status-badge-inline" style={activeStatusMeta.style}>{activeStatusMeta.text}</span>
-                    </div>
-
-                    <div className="application-info-box">
-                        <p className="info-row"><strong>Course:</strong> {application.course?.title || 'Unknown Course'}</p>
-                        <p className="info-row"><strong>Batch:</strong> {application.batch?.name || 'Unknown Batch'}</p>
-                        <p className="info-row"><strong>Application ID:</strong> APP-{new Date(application.created_at).getFullYear()}-{application.id.toString().padStart(4, '0')}</p>
-                        <p className="info-row"><strong>Submitted On:</strong> {new Date(application.created_at).toLocaleDateString()}</p>
-                    </div>
-
-                    <div className="timeline-container">
-                        {steps.map((step, index) => (
-                            <div className={`timeline-step ${step.status}`} key={step.id}>
-                                <div className="step-indicator">
-                                    <div className="step-icon">
-                                        {step.status === 'completed' ? <CheckCircle2 size={20} /> : (step.status === 'rejected' ? <XCircle size={20} /> : step.icon)}
-                                    </div>
-                                    {index < steps.length - 1 && <div className="step-line"></div>}
-                                </div>
-                                <div className="step-content">
-                                    <h4 className="step-title">{step.title}</h4>
-                                    <p className="step-desc">{step.description}</p>
-
-                                    {step.status === 'rejected' && (
-                                        <div style={{
-                                            marginTop: '12px',
-                                            padding: '12px 16px',
-                                            backgroundColor: '#FEF2F2',
-                                            border: '1px solid #FECDD3',
-                                            borderRadius: '8px',
-                                            color: '#9F1239',
-                                            fontSize: '13px',
-                                            fontWeight: 500,
-                                            lineHeight: 1.5,
-                                            boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
-                                            textAlign: 'left'
-                                        }}>
-                                            <strong style={{ color: '#E11D48' }}>Rejection Reason:</strong> {step.rejectReason || 'No reason provided. Please contact the CODL registry for details.'}
-                                        </div>
-                                    )}
-
-                                    {step.credentials && (
-                                        <div className="credentials-box" style={{ backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0', padding: '16px', borderRadius: '8px', marginTop: '12px', marginBottom: '16px' }}>
-                                            <h4 style={{ margin: '0 0 12px 0', color: '#16A34A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                                <CheckCircle2 size={18} /> Student Account Created!
-                                            </h4>
-                                            <p style={{ margin: '0 0 8px 0', color: '#0F172A' }}><strong>Reg no (Index No):</strong> {step.credentials.regNo}</p>
-                                            <p style={{ margin: '0 0 12px 0', color: '#0F172A' }}><strong>Password:</strong> {step.credentials.password} <em>(Your NIC)</em></p>
-                                            <p style={{ margin: '0', fontSize: '13px', color: '#475569', lineHeight: '1.5' }}>
-                                                You can change your password in account settings after logging in.
-                                            </p>
-
-                                            <button
-                                                className="btn-primary"
-                                                onClick={() => {
-
-                                                    sessionStorage.removeItem('token');
-                                                    sessionStorage.removeItem('user');
-                                                    sessionStorage.removeItem('adminRole');
-                                                    navigate('/login');
-                                                }}
-                                                style={{ marginTop: '16px', width: '100%', padding: '12px', display: 'flex', justifyContent: 'center', alignItems: 'center' }}
-                                            >
-                                                Log into Student Portal
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    <span className="step-date">{step.date}</span>
-                                </div>
+                    <div className="required-docs-box">
+                        <h4>Documents for Verification (Bring originals & copies to CODL registry)</h4>
+                        <div className="required-docs-grid">
+                            <div className="required-doc-item">
+                                <CheckCircle2 size={15} />
+                                <span>National Identity Card (NIC)</span>
                             </div>
-                        ))}
-                    </div>
-                </div>
-
-                { }
-                <div className="side-actions-section">
-                    <div className="card-box info-card">
-                        <h3>Next Steps</h3>
-                        <p>Once your application is approved by all levels, your official <strong>Registration Number</strong> and <strong>Password</strong> will be issued.</p>
-                        <p>You will use them to log into the main Registered Student portal.</p>
-
-                        <div style={{ marginTop: '20px', backgroundColor: '#F8FAFC', padding: '16px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                            <h4 style={{ marginBottom: '12px', fontSize: '14px', color: '#0F172A' }}>Required Documents (Verification)</h4>
-                            <ul style={{ paddingLeft: '20px', fontSize: '13px', color: '#475569', margin: 0, lineHeight: 1.6 }}>
-                                <li>National Identity Card (NIC)</li>
-                                <li>Birth Certificate</li>
-                                <li>O/L Certificate</li>
-                                <li>A/L Certificate</li>
-                                <li>Any other qualification certificates</li>
-                            </ul>
-                            <p style={{ marginTop: '12px', fontSize: '12px', color: '#64748B' }}>* Please bring originals and true copies to the CODL registry.</p>
+                            <div className="required-doc-item">
+                                <CheckCircle2 size={15} />
+                                <span>Birth Certificate</span>
+                            </div>
+                            <div className="required-doc-item">
+                                <CheckCircle2 size={15} />
+                                <span>O/L & A/L Certificates</span>
+                            </div>
+                            <div className="required-doc-item">
+                                <CheckCircle2 size={15} />
+                                <span>Other Qualification Certificates</span>
+                            </div>
                         </div>
-
-                        <button
-                            className="btn-primary"
-                            onClick={() => handleDownloadApplication(application)}
-                            style={{
-                                marginTop: '24px',
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '10px'
-                            }}
-                        >
-                            <FileText size={18} /> Download Filled Application (PDF)
-                        </button>
                     </div>
                 </div>
             </div>
