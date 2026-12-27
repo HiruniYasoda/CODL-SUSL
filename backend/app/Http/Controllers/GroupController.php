@@ -179,11 +179,24 @@ class GroupController extends Controller
                     })
                     ->update(['group' => $newName, 'group_id' => $group->id]);
 
-                DB::table('announcements')
-                    ->where('course_id', $courseId)
+                \App\Models\Announcement::where('course_id', $courseId)
                     ->where('batch', $batch->name)
-                    ->where('group', $oldName)
-                    ->update(['group' => $newName]);
+                    ->where(function ($q) use ($oldName) {
+                        $q->where('group', $oldName)
+                            ->orWhereJsonContains('groups', $oldName);
+                    })
+                    ->get()
+                    ->each(function ($ann) use ($oldName, $newName) {
+                        $groupsArr = is_array($ann->groups) ? $ann->groups : ($ann->group ? [$ann->group] : []);
+                        $updatedGroups = array_values(array_unique(array_map(
+                            fn ($g) => $g === $oldName ? $newName : $g,
+                            $groupsArr
+                        )));
+                        $ann->update([
+                            'groups' => !empty($updatedGroups) ? $updatedGroups : null,
+                            'group' => !empty($updatedGroups) ? implode(', ', $updatedGroups) : null,
+                        ]);
+                    });
 
                 GroupExchangeRequest::where('course_id', $courseId)
                     ->where('batch_id', $batch->id)

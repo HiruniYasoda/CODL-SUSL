@@ -298,4 +298,71 @@ class BatchGroupWorkflowTest extends TestCase
             'group_id' => $groupB->id,
         ]);
     }
+
+    public function test_multi_group_announcement_targets_selected_groups_and_all_groups(): void
+    {
+        $coordinator = User::factory()->create(['role' => 'coordinator']);
+        $studentA = User::factory()->create(['role' => 'student']);
+        $studentB = User::factory()->create(['role' => 'student']);
+        $studentC = User::factory()->create(['role' => 'student']);
+
+        $category = Category::create(['name' => 'Computing', 'description' => 'Tech']);
+        $course = Course::create([
+            'title' => 'BSc IT',
+            'code' => 'BSIT',
+            'level' => 'Degree',
+            'duration' => '3 Years',
+            'intake_status' => 'Open',
+            'category_id' => $category->id,
+            'coordinator_id' => $coordinator->id,
+        ]);
+        $batch = Batch::create([
+            'course_id' => $course->id,
+            'name' => 'Batch 01',
+            'start_date' => '2026-09-01',
+            'max_enrollments' => 100,
+            'status' => 'Active',
+        ]);
+        $batch->syncGroupsTable(['Group A', 'Group B', 'Group C', 'Group D']);
+
+        $course->students()->attach($studentA->id, ['batch' => 'Batch 01', 'group' => 'Group A']);
+        $course->students()->attach($studentB->id, ['batch' => 'Batch 01', 'group' => 'Group B']);
+        $course->students()->attach($studentC->id, ['batch' => 'Batch 01', 'group' => 'Group C']);
+
+        // Broadcast to 2 of 4 groups: Group A & Group B
+        $createMultiRes = $this->actingAs($coordinator, 'sanctum')
+            ->postJson('/api/announcements', [
+                'course_id' => $course->id,
+                'batch' => 'Batch 01',
+                'groups' => ['Group A', 'Group B'],
+                'title' => 'Lab Split Notice',
+                'desc' => 'Only for Group A and B',
+                'type' => 'Notice',
+            ]);
+        $createMultiRes->assertStatus(201)->assertJsonPath('groups', ['Group A', 'Group B']);
+
+        // Broadcast to All Groups
+        $this->actingAs($coordinator, 'sanctum')
+            ->postJson('/api/announcements', [
+                'course_id' => $course->id,
+                'batch' => 'Batch 01',
+                'groups' => null,
+                'title' => 'All Groups Orientation',
+                'desc' => 'Mandatory for everyone',
+                'type' => 'Important',
+            ])
+            ->assertStatus(201);
+
+        $listA = $this->actingAs($studentA, 'sanctum')->getJson("/api/announcements?course_id={$course->id}");
+        $listA->assertStatus(200);
+        $this->assertEqualsCanonicalizing(['Lab Split Notice', 'All Groups Orientation'], collect($listA->json())->pluck('title')->all());
+
+        $listB = $this->actingAs($studentB, 'sanctum')->getJson("/api/announcements?course_id={$course->id}");
+        $listB->assertStatus(200);
+        $this->assertEqualsCanonicalizing(['Lab Split Notice', 'All Groups Orientation'], collect($listB->json())->pluck('title')->all());
+
+        $listC = $this->actingAs($studentC, 'sanctum')->getJson("/api/announcements?course_id={$course->id}");
+        $listC->assertStatus(200);
+        $this->assertSame(['All Groups Orientation'], collect($listC->json())->pluck('title')->all());
+    }
 }

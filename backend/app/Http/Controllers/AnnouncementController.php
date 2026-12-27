@@ -38,11 +38,14 @@ class AnnouncementController extends Controller
 
                 if ($studentGroup) {
                     $query->where(function ($q) use ($studentGroup) {
-                        $q->where('group', $studentGroup)
-                          ->orWhereNull('group');
+                        $q->where(function ($allQ) {
+                            $allQ->whereNull('group')->whereNull('groups');
+                        })
+                          ->orWhere('group', $studentGroup)
+                          ->orWhereJsonContains('groups', $studentGroup);
                     });
                 } else {
-                    $query->whereNull('group');
+                    $query->whereNull('group')->whereNull('groups');
                 }
             } else {
                 // Non-student (coordinator, admin, etc.) can filter by batch or group if specified
@@ -57,8 +60,11 @@ class AnnouncementController extends Controller
                 if ($request->has('group') && $request->query('group') !== '') {
                     $group = $request->query('group');
                     $query->where(function ($q) use ($group) {
-                        $q->where('group', $group)
-                          ->orWhereNull('group');
+                        $q->where(function ($allQ) {
+                            $allQ->whereNull('group')->whereNull('groups');
+                        })
+                          ->orWhere('group', $group)
+                          ->orWhereJsonContains('groups', $group);
                     });
                 }
             }
@@ -130,7 +136,8 @@ class AnnouncementController extends Controller
         $validated = $request->validate([
             'course_id' => 'nullable|exists:courses,id',
             'batch' => 'nullable|string|max:100',
-            'group' => 'nullable|string|max:100',
+            'group' => 'nullable|string|max:255',
+            'groups' => 'nullable',
             'title' => 'required|string|max:255',
             'desc' => 'required|string',
             'type' => 'nullable|string|max:50',
@@ -139,6 +146,30 @@ class AnnouncementController extends Controller
             'attachment_name' => 'nullable|string',
             'attachment_size' => 'nullable|string',
         ]);
+
+        // Normalize multi-group target selection (`groups` JSON + human-readable `group` summary)
+        $rawGroups = $request->input('groups');
+        if (is_string($rawGroups)) {
+            $decoded = json_decode($rawGroups, true);
+            $rawGroups = is_array($decoded) ? $decoded : (trim($rawGroups) !== '' ? [trim($rawGroups)] : []);
+        }
+        $selectedGroups = [];
+        if (is_array($rawGroups)) {
+            $selectedGroups = array_values(array_unique(array_filter(array_map(
+                fn ($g) => is_string($g) ? trim($g) : '',
+                $rawGroups
+            ))));
+        } elseif (!empty($validated['group']) && trim((string) $validated['group']) !== '') {
+            $selectedGroups = [trim((string) $validated['group'])];
+        }
+
+        if (!empty($selectedGroups)) {
+            $validated['groups'] = $selectedGroups;
+            $validated['group'] = substr(implode(', ', $selectedGroups), 0, 255);
+        } else {
+            $validated['groups'] = null;
+            $validated['group'] = null;
+        }
 
         // Security check for coordinator/secretary:
         if ($user && in_array($user->role, ['coordinator', 'secretary'])) {

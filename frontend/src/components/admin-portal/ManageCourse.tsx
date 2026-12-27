@@ -224,6 +224,7 @@ export const ManageCourse: React.FC = () => {
                     iconColor: ann.type === 'Important' ? '#EF4444' : (ann.type === 'Update' ? '#22C55E' : '#3B82F6'),
                     batch: ann.batch || undefined,
                     group: ann.group || undefined,
+                    groups: Array.isArray(ann.groups) ? ann.groups : (ann.group ? ann.group.split(',').map((g: string) => g.trim()).filter(Boolean) : []),
                     attachment_url: ann.attachment_url,
                     attachment_name: ann.attachment_name,
                     attachment_size: ann.attachment_size
@@ -908,7 +909,7 @@ export const ManageCourse: React.FC = () => {
     const [annTitle, setAnnTitle] = useState('');
     const [annContent, setAnnContent] = useState('');
     const [annType, setAnnType] = useState('Notice');
-    const [annGroup, setAnnGroup] = useState('');
+    const [annGroups, setAnnGroups] = useState<string[]>([]);
     const [annFile, setAnnFile] = useState<File | null>(null);
     const [isBroadcasting, setIsBroadcasting] = useState(false);
     const [announcementsList, setAnnouncementsList] = useState<any[]>([]);
@@ -929,15 +930,21 @@ export const ManageCourse: React.FC = () => {
 
         setIsBroadcasting(true);
         try {
+            const targetGroups = annGroups.length > 0 ? annGroups : null;
             const response = await announcementService.create({
                 title: annTitle,
                 desc: annContent,
                 type: annType,
                 course_id: parseInt(id!),
                 batch: selectedBatch || null,
-                group: annGroup || null,
+                group: targetGroups ? targetGroups.join(', ') : null,
+                groups: targetGroups,
                 file: annFile
             });
+
+            const savedGroups: string[] = Array.isArray(response.groups)
+                ? response.groups
+                : (targetGroups || []);
 
             const newAnn = {
                 id: response.id,
@@ -948,7 +955,8 @@ export const ManageCourse: React.FC = () => {
                 bgColor: annType === 'Important' ? '#FEF2F2' : (annType === 'Update' ? '#F0FDF4' : '#EFF6FF'),
                 iconColor: annType === 'Important' ? '#EF4444' : (annType === 'Update' ? '#22C55E' : '#3B82F6'),
                 batch: selectedBatch || undefined,
-                group: annGroup || undefined,
+                group: savedGroups.length > 0 ? savedGroups.join(', ') : undefined,
+                groups: savedGroups,
                 attachment_url: response.attachment_url,
                 attachment_name: response.attachment_name,
                 attachment_size: response.attachment_size
@@ -957,9 +965,13 @@ export const ManageCourse: React.FC = () => {
             setAnnouncementsList([newAnn, ...announcementsList]);
             setAnnTitle('');
             setAnnContent('');
-            setAnnGroup('');
+            setAnnGroups(selectedGroup && selectedGroup !== '__ALL__' ? [selectedGroup] : []);
             setAnnFile(null);
-            toast.success(annGroup ? `Announcement broadcasted to ${annGroup} successfully!` : 'Announcement broadcasted successfully to all registered students!');
+            toast.success(
+                savedGroups.length > 0
+                    ? `Announcement broadcasted to ${savedGroups.join(', ')} successfully!`
+                    : 'Announcement broadcasted successfully to all groups!'
+            );
         } catch (err) {
             console.error('Failed to broadcast announcement:', err);
             toast.error('Failed to broadcast announcement.');
@@ -1824,12 +1836,12 @@ export const ManageCourse: React.FC = () => {
         if (selectedGroup && selectedGroup !== '__ALL__') {
             setSelectedGroupFilter(selectedGroup);
             setResultGroupFilter(selectedGroup);
-            setAnnGroup(selectedGroup);
+            setAnnGroups([selectedGroup]);
             setEnrollForm(prev => ({ ...prev, group: selectedGroup }));
         } else {
             setSelectedGroupFilter('all');
             setResultGroupFilter('all');
-            setAnnGroup('');
+            setAnnGroups([]);
         }
         setSelectedRegistryStudentIds([]);
         setBulkRegistryTargetGroup(availableGroups[0] || '');
@@ -3236,7 +3248,14 @@ export const ManageCourse: React.FC = () => {
             </div>
 
             {activeSection !== 'approvals_req' && activeSection !== 'enrollment_req' && activeSection !== 'waitlist' && activeSection !== 'group_requests' && (
-                <div className="admin-page-header" style={{ marginBottom: '12px' }}>
+                <div
+                    className="admin-page-header"
+                    style={
+                        selectedBatch && !activeSection && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer'
+                            ? { marginBottom: '20px', flexDirection: 'column', alignItems: 'flex-start', gap: '16px' }
+                            : { marginBottom: '12px' }
+                    }
+                >
                     <div>
                         <h1 className="admin-page-title">
                             {!selectedBatch && !activeSection && 'Select Batch'}
@@ -3248,7 +3267,7 @@ export const ManageCourse: React.FC = () => {
                             {activeSection === 'announcements' && 'Announcements'}
                             {activeSection === 'exams' && 'Examinations'}
                             {activeSection === 'results' && 'Result Management'}
-                            {activeSection === 'students' && 'Enrolled Students'}
+                            {activeSection === 'students' && (!selectedGroup && hasCreatedGroups ? 'Enrollment Management' : 'Enrolled Students')}
                             {activeSection === 'materials' && 'Course Materials'}
                         </h1>
                         <p className="admin-page-subtitle" style={{ marginBottom: '0' }}>
@@ -3262,19 +3281,21 @@ export const ManageCourse: React.FC = () => {
                             {activeSection === 'results' && selectedExamForResult && (
                                 <>Managing results for <strong>{selectedSubjectForResult ? getSubjectDisplayName(selectedSubjectForResult) : (exams.find(e => e.id === selectedExamForResult)?.title || 'Selected Exam')}</strong></>
                             )}
-                            {activeSection === 'students' && 'View and manage student profiles currently enrolled in this course.'}
+                            {activeSection === 'students' && (!selectedGroup && hasCreatedGroups
+                                ? `View all enrolled students in ${selectedBatch}, filter by group, and select students to assign them to groups.`
+                                : 'View and manage student profiles currently enrolled in this course.')}
                             {activeSection === 'materials' && 'Upload and organize lecture notes, videos, and other academic resources.'}
                         </p>
                     </div>
 
-                    <div className="admin-header-actions">
+                    <div className="admin-header-actions" style={selectedBatch && !activeSection && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer' ? { justifyContent: 'flex-start', width: '100%' } : undefined}>
                         {!selectedBatch && !activeSection && (userRole === 'secretary' || userRole === 'coordinator' || userRole === 'director') && (
                             <button className="create-exam-btn" onClick={() => setActiveSection('waitlist')} style={{ background: 'linear-gradient(135deg, var(--primary-color) 0%, var(--primary-hover) 100%)', boxShadow: '0 4px 15px rgba(124,58,237,0.2)' }}>
                                 <List size={18} /> Waitlist
                             </button>
                         )}
                         {selectedBatch && !activeSection && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer' && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                                 {['coordinator', 'super_admin', 'admin', 'director'].includes(userRole) && (
                                     <button
                                         type="button"
@@ -3308,7 +3329,11 @@ export const ManageCourse: React.FC = () => {
                                     type="button"
                                     className="admin-btn-outline"
                                     style={{ height: '42px', padding: '0 16px', borderRadius: '10px', fontSize: '13px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '8px', background: '#FFFFFF' }}
-                                    onClick={() => setActiveSection('enrollment_req')}
+                                    onClick={() => {
+                                        setSelectedGroupFilter('all');
+                                        setSelectedRegistryStudentIds([]);
+                                        setActiveSection('students');
+                                    }}
                                 >
                                     <ClipboardList size={16} />
                                     <span>Enrollment Management</span>
@@ -4095,27 +4120,94 @@ export const ManageCourse: React.FC = () => {
                                                     <option value="Update">Update (Green)</option>
                                                 </select>
                                             </div>
-                                            {(() => {
-                                                const currentBatchForAnn = batches.find(b => b.name === selectedBatch);
-                                                const batchAnnGroups = currentBatchForAnn?.groups || [];
-                                                if (batchAnnGroups.length === 0) return null;
-                                                return (
-                                                    <div className="cm-form-group" style={{ width: '180px' }}>
-                                                        <label>Target Group (Optional)</label>
-                                                        <select
-                                                            className="admin-input"
-                                                            value={annGroup}
-                                                            onChange={(e) => setAnnGroup(e.target.value)}
-                                                        >
-                                                            <option value="">All Groups</option>
-                                                            {batchAnnGroups.map((g, idx) => (
-                                                                <option key={idx} value={g}>{g}</option>
-                                                            ))}
-                                                        </select>
-                                                    </div>
-                                                );
-                                            })()}
                                         </div>
+                                        {(() => {
+                                            const currentBatchForAnn = batches.find(b => b.name === selectedBatch);
+                                            const batchAnnGroups = currentBatchForAnn?.groups || [];
+                                            if (batchAnnGroups.length === 0) return null;
+                                            const isAllSelected = annGroups.length === 0;
+                                            return (
+                                                <div className="cm-form-group" style={{ maxWidth: '100%' }}>
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                                                        <label style={{ margin: 0 }}>Target Groups</label>
+                                                        <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary-color)' }}>
+                                                            {isAllSelected
+                                                                ? `Broadcasting to All Groups (${batchAnnGroups.length})`
+                                                                : `Selected: ${annGroups.length} of ${batchAnnGroups.length} group(s)`}
+                                                        </span>
+                                                    </div>
+                                                    <div style={{
+                                                        display: 'flex',
+                                                        flexWrap: 'wrap',
+                                                        gap: '10px',
+                                                        padding: '14px',
+                                                        background: '#F8FAFC',
+                                                        border: '1px solid #E2E8F0',
+                                                        borderRadius: '12px'
+                                                    }}>
+                                                        <label style={{
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '8px',
+                                                            padding: '8px 14px',
+                                                            borderRadius: '10px',
+                                                            border: isAllSelected ? '1.5px solid var(--primary-color)' : '1px solid #CBD5E1',
+                                                            background: isAllSelected ? '#F5F3FF' : '#FFFFFF',
+                                                            color: isAllSelected ? 'var(--primary-color)' : '#475569',
+                                                            fontSize: '13px',
+                                                            fontWeight: 700,
+                                                            cursor: 'pointer',
+                                                            margin: 0
+                                                        }}>
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={isAllSelected}
+                                                                onChange={() => setAnnGroups([])}
+                                                                style={{ width: '16px', height: '16px', accentColor: 'var(--primary-color)', cursor: 'pointer', margin: 0 }}
+                                                            />
+                                                            <span>All Groups</span>
+                                                        </label>
+
+                                                        {batchAnnGroups.map((g, idx) => {
+                                                            const isChecked = annGroups.includes(g);
+                                                            return (
+                                                                <label
+                                                                    key={idx}
+                                                                    style={{
+                                                                        display: 'inline-flex',
+                                                                        alignItems: 'center',
+                                                                        gap: '8px',
+                                                                        padding: '8px 14px',
+                                                                        borderRadius: '10px',
+                                                                        border: isChecked ? '1.5px solid var(--primary-color)' : '1px solid #CBD5E1',
+                                                                        background: isChecked ? '#F5F3FF' : '#FFFFFF',
+                                                                        color: isChecked ? 'var(--primary-color)' : '#334155',
+                                                                        fontSize: '13px',
+                                                                        fontWeight: 600,
+                                                                        cursor: 'pointer',
+                                                                        margin: 0
+                                                                    }}
+                                                                >
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={isChecked}
+                                                                        onChange={() => {
+                                                                            setAnnGroups(prev =>
+                                                                                prev.includes(g)
+                                                                                    ? prev.filter(item => item !== g)
+                                                                                    : [...prev, g]
+                                                                            );
+                                                                        }}
+                                                                        style={{ width: '16px', height: '16px', accentColor: 'var(--primary-color)', cursor: 'pointer', margin: 0 }}
+                                                                    />
+                                                                    <span>{g}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
                                         <div className="cm-form-group" style={{ maxWidth: '100%' }}>
                                             <label>Message Content</label>
                                             <textarea
@@ -4198,17 +4290,26 @@ export const ManageCourse: React.FC = () => {
                                     </div>
                                     <div style={{ padding: '20px 0' }}>
                                         {(() => {
-                                            const displayedAnnouncements = announcementsList.filter(ann =>
-                                                (!selectedBatch || !ann.batch || ann.batch.toString().trim().toLowerCase() === selectedBatch.toString().trim().toLowerCase()) &&
-                                                (!selectedGroup || selectedGroup === '__ALL__' || !ann.group || ann.group === selectedGroup)
-                                            );
+                                            const displayedAnnouncements = announcementsList.filter(ann => {
+                                                const matchesBatch = !selectedBatch || !ann.batch || ann.batch.toString().trim().toLowerCase() === selectedBatch.toString().trim().toLowerCase();
+                                                if (!matchesBatch) return false;
+                                                if (!selectedGroup || selectedGroup === '__ALL__') return true;
+                                                const annTargetGroups: string[] = Array.isArray(ann.groups) && ann.groups.length > 0
+                                                    ? ann.groups
+                                                    : (ann.group ? String(ann.group).split(',').map((s: string) => s.trim()).filter(Boolean) : []);
+                                                return annTargetGroups.length === 0 || annTargetGroups.includes(selectedGroup);
+                                            });
                                             return displayedAnnouncements.length === 0 ? (
                                                 <div style={{ textAlign: 'center', color: '#64748B' }}>
                                                     No recent announcements sent to this batch.
                                                 </div>
                                             ) : (
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                                                    {displayedAnnouncements.map((ann, idx) => (
+                                                    {displayedAnnouncements.map((ann, idx) => {
+                                                        const targetBadges: string[] = Array.isArray(ann.groups) && ann.groups.length > 0
+                                                            ? ann.groups
+                                                            : (ann.group ? String(ann.group).split(',').map((s: string) => s.trim()).filter(Boolean) : []);
+                                                        return (
                                                         <div
                                                             key={idx}
                                                             style={{
@@ -4222,7 +4323,7 @@ export const ManageCourse: React.FC = () => {
                                                             }}
                                                         >
                                                             <div>
-                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
                                                                     <span
                                                                         style={{
                                                                             fontSize: '11px',
@@ -4235,20 +4336,38 @@ export const ManageCourse: React.FC = () => {
                                                                     >
                                                                         {ann.type}
                                                                     </span>
-                                                                    {ann.group && (
-                                                                        <span
-                                                                            style={{
-                                                                                fontSize: '11px',
-                                                                                fontWeight: 700,
-                                                                                padding: '2px 8px',
-                                                                                borderRadius: '4px',
-                                                                                color: '#6D28D9',
-                                                                                background: '#EDE9FE',
-                                                                                border: '1px solid #DDD6FE'
-                                                                            }}
-                                                                        >
-                                                                            {ann.group}
-                                                                        </span>
+                                                                    {targetBadges.length > 0 ? (
+                                                                        targetBadges.map((tg, tIdx) => (
+                                                                            <span
+                                                                                key={tIdx}
+                                                                                style={{
+                                                                                    fontSize: '11px',
+                                                                                    fontWeight: 700,
+                                                                                    padding: '2px 8px',
+                                                                                    borderRadius: '4px',
+                                                                                    color: '#6D28D9',
+                                                                                    background: '#EDE9FE',
+                                                                                    border: '1px solid #DDD6FE'
+                                                                                }}
+                                                                            >
+                                                                                {tg}
+                                                                            </span>
+                                                                        ))
+                                                                    ) : (
+                                                                        selectedBatchObj?.groups && selectedBatchObj.groups.length > 0 && (
+                                                                            <span
+                                                                                style={{
+                                                                                    fontSize: '11px',
+                                                                                    fontWeight: 700,
+                                                                                    padding: '2px 8px',
+                                                                                    borderRadius: '4px',
+                                                                                    color: '#475569',
+                                                                                    background: '#E2E8F0'
+                                                                                }}
+                                                                            >
+                                                                                All Groups
+                                                                            </span>
+                                                                        )
                                                                     )}
                                                                     <span style={{ fontSize: '12px', color: '#94A3B8' }}>{ann.date}</span>
                                                                 </div>
@@ -4294,7 +4413,8 @@ export const ManageCourse: React.FC = () => {
                                                                 <Trash2 size={16} />
                                                             </button>
                                                         </div>
-                                                    ))}
+                                                        );
+                                                    })}
                                                 </div>
                                             );
                                         })()}
@@ -5511,12 +5631,57 @@ export const ManageCourse: React.FC = () => {
                                             </div>
                                         </div>
 
-                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && selectedRegistryStudentIds.length > 0 && (
+                                        {hasCreatedGroups && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
+                                                {[
+                                                    {
+                                                        key: 'all',
+                                                        label: `All (${enrolledStudents.filter(s => !selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase()).length})`
+                                                    },
+                                                    {
+                                                        key: 'unassigned',
+                                                        label: `Unassigned (${enrolledStudents.filter(s => !s.group && (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase())).length})`
+                                                    },
+                                                    ...availableGroups.map(g => {
+                                                        const count = enrolledStudents.filter(s => s.group === g && (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase())).length;
+                                                        const rec = selectedBatchObj?.groupRecords?.find(gr => gr.name === g);
+                                                        return {
+                                                            key: g,
+                                                            label: rec?.max_students ? `${g} (${count}/${rec.max_students})` : `${g} (${count})`
+                                                        };
+                                                    })
+                                                ].map(pill => {
+                                                    const isActive = selectedGroupFilter === pill.key;
+                                                    return (
+                                                        <button
+                                                            key={pill.key}
+                                                            type="button"
+                                                            onClick={() => setSelectedGroupFilter(pill.key)}
+                                                            style={{
+                                                                padding: '7px 14px',
+                                                                borderRadius: '20px',
+                                                                fontSize: '12px',
+                                                                fontWeight: 700,
+                                                                border: isActive ? '1px solid var(--primary-color)' : '1px solid #E2E8F0',
+                                                                background: isActive ? 'var(--primary-color)' : '#F8FAFC',
+                                                                color: isActive ? '#FFFFFF' : '#475569',
+                                                                cursor: 'pointer',
+                                                                transition: 'all 0.15s ease'
+                                                            }}
+                                                        >
+                                                            {pill.label}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+
+                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
                                             <div style={{
-                                                background: '#F5F3FF',
+                                                background: selectedRegistryStudentIds.length > 0 ? '#F5F3FF' : '#F8FAFC',
                                                 borderRadius: '12px',
                                                 padding: '12px 18px',
-                                                border: '1px solid #DDD6FE',
+                                                border: selectedRegistryStudentIds.length > 0 ? '1px solid #DDD6FE' : '1px solid #E2E8F0',
                                                 marginBottom: '16px',
                                                 display: 'flex',
                                                 alignItems: 'center',
@@ -5524,47 +5689,85 @@ export const ManageCourse: React.FC = () => {
                                                 flexWrap: 'wrap',
                                                 gap: '12px'
                                             }}>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#475569' }}>
-                                                    <span style={{ fontWeight: 800, color: 'var(--primary-color)' }}>{selectedRegistryStudentIds.length}</span>
-                                                    <span>of {filteredStudents.length} student(s) selected</span>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#475569', flexWrap: 'wrap' }}>
                                                     <button
                                                         type="button"
-                                                        onClick={() => setSelectedRegistryStudentIds([])}
-                                                        style={{ background: 'transparent', border: 'none', color: '#64748B', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                                                        className="admin-btn-outline"
+                                                        style={{ height: '34px', padding: '0 12px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, background: '#FFFFFF', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                                        onClick={() => handleToggleRegistrySelectAll(filteredStudents.map(s => s.id))}
                                                     >
-                                                        Clear
+                                                        {filteredStudents.length > 0 && filteredStudents.every(s => selectedRegistryStudentIds.includes(s.id)) ? (
+                                                            <>
+                                                                <CheckSquare size={14} style={{ color: 'var(--primary-color)' }} />
+                                                                <span>Deselect All</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Square size={14} />
+                                                                <span>Select All ({filteredStudents.length})</span>
+                                                            </>
+                                                        )}
                                                     </button>
+                                                    <span>
+                                                        <strong style={{ color: 'var(--primary-color)' }}>{selectedRegistryStudentIds.length}</strong> of {filteredStudents.length} student(s) selected
+                                                    </span>
+                                                    {selectedRegistryStudentIds.length > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setSelectedRegistryStudentIds([])}
+                                                            style={{ background: 'transparent', border: 'none', color: '#64748B', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                                                        >
+                                                            Clear
+                                                        </button>
+                                                    )}
                                                 </div>
 
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                                                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#475569' }}>Exchange selected to:</span>
+                                                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#475569' }}>Assign selected to:</span>
                                                     <select
                                                         className="admin-input"
-                                                        style={{ height: '38px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', minWidth: '150px' }}
+                                                        style={{ height: '38px', fontSize: '13px', fontWeight: 600, borderRadius: '8px', minWidth: '170px' }}
                                                         value={bulkRegistryTargetGroup}
                                                         onChange={(e) => setBulkRegistryTargetGroup(e.target.value)}
                                                     >
                                                         <option value="">Unassigned</option>
-                                                        {availableGroups.map(g => (
-                                                            <option key={g} value={g}>{g}</option>
-                                                        ))}
+                                                        {availableGroups.map(g => {
+                                                            const count = enrolledStudents.filter(s => s.group === g && (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase())).length;
+                                                            const rec = selectedBatchObj?.groupRecords?.find(gr => gr.name === g);
+                                                            return (
+                                                                <option key={g} value={g}>
+                                                                    {rec?.max_students ? `${g} (${count}/${rec.max_students})` : `${g} (${count})`}
+                                                                </option>
+                                                            );
+                                                        })}
                                                     </select>
                                                     <button
                                                         type="button"
                                                         className="admin-btn-primary"
-                                                        disabled={isBulkExchangingGroups}
-                                                        style={{ height: '38px', padding: '0 16px', borderRadius: '8px', fontSize: '13px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                                        disabled={isBulkExchangingGroups || selectedRegistryStudentIds.length === 0}
+                                                        style={{
+                                                            height: '38px',
+                                                            padding: '0 16px',
+                                                            borderRadius: '8px',
+                                                            fontSize: '13px',
+                                                            fontWeight: 700,
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '6px',
+                                                            opacity: selectedRegistryStudentIds.length === 0 ? 0.5 : 1,
+                                                            cursor: selectedRegistryStudentIds.length === 0 ? 'not-allowed' : 'pointer'
+                                                        }}
                                                         onClick={handleBulkRegistryGroupExchange}
                                                     >
                                                         {isBulkExchangingGroups ? (
                                                             <>
                                                                 <Loader size={14} style={{ animation: 'spin 0.7s linear infinite' }} />
-                                                                <span>Applying...</span>
+                                                                <span>Assigning...</span>
                                                             </>
                                                         ) : (
                                                             <>
                                                                 <Check size={14} />
-                                                                <span>Apply Exchange</span>
+                                                                <span>Assign Selected</span>
                                                             </>
                                                         )}
                                                     </button>
@@ -7191,4 +7394,2032 @@ export const ManageCourse: React.FC = () => {
                                                             </label>
                                                         );
                                                     })}
-... [truncated for diff preview]
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
+
+                                    <div className="cm-form-group">
+                                        <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>Details</label>
+                                        <textarea
+                                            className="cm-input"
+                                            rows={3}
+                                            placeholder="Enter details or reason..."
+                                            value={waitlistForm.reason}
+                                            onChange={e => setWaitlistForm(prev => ({ ...prev, reason: e.target.value }))}
+                                            style={{
+                                                resize: 'vertical',
+                                                minHeight: '100px',
+                                                fontFamily: 'inherit'
+                                            }}
+                                        />
+                                    </div>
+
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px', cursor: 'pointer' }} onClick={() => setWaitlistForm(prev => ({ ...prev, approved: !prev.approved }))}>
+                                        <input
+                                            type="checkbox"
+                                            id="addApprovedCheckbox"
+                                            checked={waitlistForm.approved}
+                                            onChange={e => setWaitlistForm(prev => ({ ...prev, approved: e.target.checked }))}
+                                            onClick={e => e.stopPropagation()}
+                                            style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: 'var(--primary-color)', margin: 0 }}
+                                        />
+                                        <label htmlFor="addApprovedCheckbox" style={{ fontWeight: 600, color: '#334155', cursor: 'pointer', userSelect: 'none', fontSize: '14px', margin: 0 }}>Application Approved</label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="cm-modal-footer">
+                                <button type="button" className="admin-btn-outline" onClick={() => setShowWaitlistAddModal(false)}>Cancel</button>
+                                <button type="submit" className="create-exam-btn" disabled={isSavingWaitlist} style={{ background: isSavingWaitlist ? '#A78BFA' : 'linear-gradient(135deg, var(--primary-color) 0%, var(--primary-hover) 100%)', border: 'none', color: '#FFFFFF', opacity: isSavingWaitlist ? 0.7 : 1, cursor: isSavingWaitlist ? 'not-allowed' : 'pointer' }}>{isSavingWaitlist ? 'Saving...' : 'Add to Waitlist'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* View/Edit Waitlist Record Modal */}
+            {showWaitlistEditModal && editingWaitlistRecord && (
+                <div className="cm-modal-overlay" style={{ zIndex: 1100 }} onClick={() => { setShowWaitlistEditModal(false); setEditingWaitlistRecord(null); }}>
+                    <div className="cm-modal" style={{ maxWidth: '600px' }} onClick={e => e.stopPropagation()}>
+                        <div className="cm-modal-header">
+                            <div>
+                                <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
+                                    {editingWaitlistRecord.type === 'postponement' ? 'Postponement Details' : 'Reattempt Details'}
+                                </h2>
+                            </div>
+                            <button className="cm-modal-close" onClick={() => { setShowWaitlistEditModal(false); setEditingWaitlistRecord(null); }}><X size={20} /></button>
+                        </div>
+
+                        <form onSubmit={(e) => handleSaveWaitlistRecord(e, true)} style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', margin: 0 }}>
+                            <div className="cm-modal-body" style={{ padding: '24px 28px' }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                                    <div className="cm-form-group">
+                                        <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>
+                                            Application ID
+                                        </label>
+                                        <input
+                                            type="text"
+                                            className="cm-input"
+                                            required
+                                            value={waitlistForm.applicationId}
+                                            onChange={e => {
+                                                const val = e.target.value.toUpperCase();
+                                                const prefix = waitlistForm.type === 'postponement' ? 'P-' : 'R-';
+                                                if (!val.startsWith(prefix)) {
+                                                    setWaitlistForm(prev => ({ ...prev, applicationId: prefix }));
+                                                } else {
+                                                    setWaitlistForm(prev => ({ ...prev, applicationId: val }));
+                                                }
+                                            }}
+                                            style={{ textTransform: 'uppercase' }}
+                                        />
+                                    </div>
+                                    <div className="cm-form-group">
+                                        <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>Student Registration No</label>
+                                        <input
+                                            type="text"
+                                            className="cm-input"
+                                            readOnly
+                                            value={waitlistForm.studentRegNo}
+                                            style={{ background: '#F8FAFC', color: '#64748B' }}
+                                        />
+                                    </div>
+                                    <div className="cm-form-group">
+                                        <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>Student's Full Name</label>
+                                        <input
+                                            type="text"
+                                            className="cm-input"
+                                            readOnly
+                                            value={waitlistForm.studentName}
+                                            style={{ background: '#F8FAFC', color: '#64748B' }}
+                                        />
+                                    </div>
+                                    <div className="cm-form-group">
+                                        <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>Origin Batch</label>
+                                        <input
+                                            type="text"
+                                            className="cm-input"
+                                            readOnly
+                                            value={waitlistForm.originBatch}
+                                            style={{ background: '#F8FAFC', color: '#64748B' }}
+                                        />
+                                    </div>
+
+
+                                    {editingWaitlistRecord.type === 'postponement' ? (
+                                        <div className="cm-form-group">
+                                            <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>Name of the examination that unable to take</label>
+                                            <select
+                                                className="cm-input"
+                                                required
+                                                value={waitlistForm.examTitle}
+                                                onChange={e => {
+                                                    const val = e.target.value;
+                                                    setWaitlistForm(prev => ({ ...prev, examTitle: val, selectedSubjects: [] }));
+                                                }}
+                                            >
+                                                <option value="">-- Select Examination --</option>
+                                                {exams
+                                                    .filter(exam => !waitlistForm.originBatch || exam.batch === waitlistForm.originBatch || exam.batch_name === waitlistForm.originBatch)
+                                                    .map(exam => (
+                                                        <option key={exam.id} value={exam.title}>{exam.title}</option>
+                                                    ))
+                                                }
+                                            </select>
+                                        </div>
+                                    ) : (
+                                        <div className="cm-form-group">
+                                            <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>Examination with Reattempts</label>
+                                            <select
+                                                className="cm-input"
+                                                required
+                                                value={waitlistForm.examId}
+                                                onChange={e => {
+                                                    const val = e.target.value;
+                                                    setWaitlistForm(prev => ({ ...prev, examId: val, subjectId: '', selectedSubjects: [] }));
+                                                }}
+                                            >
+                                                <option value="">-- Select Exam --</option>
+                                                {exams
+                                                    .filter(exam => !waitlistForm.originBatch || exam.batch === waitlistForm.originBatch || exam.batch_name === waitlistForm.originBatch)
+                                                    .map(exam => (
+                                                        <option key={exam.id} value={exam.id.toString()}>{exam.title}</option>
+                                                    ))
+                                                }
+                                            </select>
+                                        </div>
+                                    )}
+
+                                    { }
+                                    {(() => {
+                                        const selectedExam = waitlistForm.type === 'postponement'
+                                            ? exams.find(e => e.title === waitlistForm.examTitle)
+                                            : exams.find(e => e.id.toString() === waitlistForm.examId.toString());
+                                        const subjectsOfExam = selectedExam?.subjects || [];
+                                        if (subjectsOfExam.length === 0) return null;
+                                        return (
+                                            <div className="cm-form-group">
+                                                <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>
+                                                    {waitlistForm.type === 'postponement' ? 'Select Subject(s) Included' : 'Select Subject Included'}
+                                                </label>
+                                                <div style={{
+                                                    border: '1px solid #E2E8F0',
+                                                    borderRadius: '12px',
+                                                    padding: '16px',
+                                                    display: 'flex',
+                                                    flexDirection: 'column',
+                                                    gap: '12px',
+                                                    maxHeight: '200px',
+                                                    overflowY: 'auto',
+                                                    background: '#F8FAFC'
+                                                }}>
+                                                    {subjectsOfExam.map((sub: any, idx: number) => {
+                                                        const subLabel = sub.code ? `${sub.code} - ${sub.name}` : sub.name;
+                                                        const isChecked = waitlistForm.selectedSubjects.includes(subLabel);
+                                                        return (
+                                                            <label key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '14px', margin: 0 }}>
+                                                                <input
+                                                                    type={waitlistForm.type === 'postponement' ? 'checkbox' : 'radio'}
+                                                                    name="editSubjectSelection"
+                                                                    checked={isChecked}
+                                                                    onChange={(e) => {
+                                                                        if (waitlistForm.type === 'postponement') {
+                                                                            if (e.target.checked) {
+                                                                                setWaitlistForm(prev => ({
+                                                                                    ...prev,
+                                                                                    selectedSubjects: [...prev.selectedSubjects, subLabel]
+                                                                                }));
+                                                                            } else {
+                                                                                setWaitlistForm(prev => ({
+                                                                                    ...prev,
+                                                                                    selectedSubjects: prev.selectedSubjects.filter(s => s !== subLabel)
+                                                                                }));
+                                                                            }
+                                                                        } else {
+                                                                            setWaitlistForm(prev => ({
+                                                                                ...prev,
+                                                                                selectedSubjects: [subLabel]
+                                                                            }));
+                                                                        }
+                                                                    }}
+                                                                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--primary-color)' }}
+                                                                />
+                                                                {subLabel}
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
+
+                                    <div className="cm-form-group">
+                                        <label style={{ display: 'block', fontWeight: 700, marginBottom: '8px', color: '#334155' }}>Details</label>
+                                        <textarea
+                                            className="cm-input"
+                                            rows={3}
+                                            placeholder="Enter details or reason..."
+                                            value={waitlistForm.reason}
+                                            onChange={e => setWaitlistForm(prev => ({ ...prev, reason: e.target.value }))}
+                                            style={{
+                                                resize: 'vertical',
+                                                minHeight: '100px',
+                                                fontFamily: 'inherit'
+                                            }}
+                                        />
+                                    </div>
+
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px', cursor: 'pointer' }} onClick={() => setWaitlistForm(prev => ({ ...prev, approved: !prev.approved }))}>
+                                        <input
+                                            type="checkbox"
+                                            id="editApprovedCheckbox"
+                                            checked={waitlistForm.approved}
+                                            onChange={e => setWaitlistForm(prev => ({ ...prev, approved: e.target.checked }))}
+                                            onClick={e => e.stopPropagation()}
+                                            style={{ width: '20px', height: '20px', cursor: 'pointer', accentColor: 'var(--primary-color)', margin: 0 }}
+                                        />
+                                        <label htmlFor="editApprovedCheckbox" style={{ fontWeight: 600, color: '#334155', cursor: 'pointer', userSelect: 'none', fontSize: '14px', margin: 0 }}>Application Approved</label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="cm-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <button
+                                    type="button"
+                                    className="admin-btn-outline"
+                                    onClick={handleDeleteWaitlistRecord}
+                                    style={{ border: '1px solid #EF4444', color: '#EF4444', background: '#FEF2F2', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                                >
+                                    <Trash2 size={16} /> Delete Record
+                                </button>
+                                <div style={{ display: 'flex', gap: '12px' }}>
+                                    <button type="button" className="admin-btn-outline" onClick={() => { setShowWaitlistEditModal(false); setEditingWaitlistRecord(null); }}>Cancel</button>
+                                    <button type="submit" className="create-exam-btn" disabled={isSavingWaitlist} style={{ background: isSavingWaitlist ? '#A78BFA' : 'linear-gradient(135deg, var(--primary-color) 0%, var(--primary-hover) 100%)', border: 'none', color: '#FFFFFF', opacity: isSavingWaitlist ? 0.7 : 1, cursor: isSavingWaitlist ? 'not-allowed' : 'pointer' }}>{isSavingWaitlist ? 'Saving...' : 'Save Changes'}</button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            { }
+
+            {confirmConfig.show && (
+                <div className="cm-modal-overlay" style={{ zIndex: 1100 }}>
+                    <div className="cm-modal" style={{ maxWidth: '400px', textAlign: 'center', padding: '32px' }}>
+                        <div style={{ color: '#EF4444', marginBottom: '20px' }}>
+                            <AlertCircle size={48} />
+                        </div>
+                        <h2 style={{ fontSize: '20px', fontWeight: '800', color: '#1E293B', marginBottom: '12px' }}>{confirmConfig.title}</h2>
+                        <p style={{ color: '#64748B', lineHeight: '1.6', marginBottom: '28px' }}>{confirmConfig.message}</p>
+                        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center' }}>
+                            <button
+                                className="admin-btn-outline"
+                                onClick={() => setConfirmConfig(prev => ({ ...prev, show: false }))}
+                                disabled={isConfirmActionProcessing}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                className="create-exam-btn"
+                                style={{ background: '#EF4444', boxShadow: '0 4px 15px rgba(239, 68, 68, 0.25)', opacity: isConfirmActionProcessing ? 0.7 : 1 }}
+                                onClick={async () => {
+                                    if (isConfirmActionProcessing) return;
+                                    setIsConfirmActionProcessing(true);
+                                    try {
+                                        await confirmConfig.action();
+                                    } catch (e) {
+                                        console.error(e);
+                                    } finally {
+                                        setIsConfirmActionProcessing(false);
+                                    }
+                                }}
+                                disabled={isConfirmActionProcessing}
+                            >
+                                {isConfirmActionProcessing ? 'Processing...' : 'Confirm Delete'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {showStudentModal && (
+                <div className="cm-modal-overlay">
+                    <div className="cm-modal" style={{ maxWidth: '500px', overflow: 'visible' }}>
+                        <div className="cm-modal-header">
+                            <h2>Manual Student Enrollment</h2>
+                            <button className="cm-modal-close" onClick={() => setShowStudentModal(false)}><X size={20} /></button>
+                        </div>
+                        <div className="cm-modal-body">
+                            <form onSubmit={handleAddStudent} className="cm-form-grid" style={{ gridTemplateColumns: '1fr' }}>
+                                <div className="cm-form-group" style={{ position: 'relative' }}>
+                                    <label>Search Student by ID</label>
+                                    <div style={{ position: 'relative' }}>
+                                        <Search size={18} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+                                        <input
+                                            type="text"
+                                            placeholder="Enter Student ID or search by Name..."
+                                            required
+                                            className="admin-input"
+                                            style={{ paddingLeft: '40px' }}
+                                            value={enrollForm.id}
+                                            onChange={(e) => handleIdChange(e.target.value)}
+                                            onFocus={() => handleIdChange(enrollForm.id)}
+                                            onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+                                        />
+                                    </div>
+
+                                    {showSuggestions && idSuggestions.length > 0 && (
+                                        <div className="id-suggestions-dropdown">
+                                            {idSuggestions.map(u => (
+                                                <div
+                                                    key={u.id}
+                                                    className="suggestion-item"
+                                                    onClick={() => handleSelectStudent(u)}
+                                                >
+                                                    <div style={{ fontWeight: 700, color: '#1E293B' }}>{u.student_number || u.studentNumber}</div>
+                                                    <div style={{ fontSize: '12px', color: '#64748B' }}>{(u.full_name || u.fullName)} • {u.email}</div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr 1fr', opacity: enrollForm.name ? 1 : 0.6 }}>
+                                    <div className="cm-form-group">
+                                        <label>Full Name</label>
+                                        <input
+                                            type="text"
+                                            readOnly
+                                            placeholder="Auto-filled"
+                                            className="admin-input bg-muted"
+                                            value={enrollForm.name}
+                                        />
+                                    </div>
+                                    <div className="cm-form-group">
+                                        <label>Email Address</label>
+                                        <input
+                                            type="email"
+                                            readOnly
+                                            placeholder="Auto-filled"
+                                            className="admin-input bg-muted"
+                                            value={enrollForm.email}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="cm-form-group">
+                                    <label>Enrollment Date</label>
+                                    <input
+                                        type="date"
+                                        required
+                                        className="admin-input"
+                                        value={enrollForm.date}
+                                        onChange={(e) => setEnrollForm({ ...enrollForm, date: e.target.value })}
+                                    />
+                                </div>
+
+                                {hasCreatedGroups && (
+                                    <div className="cm-form-group">
+                                        <label>Assign to Group</label>
+                                        <select
+                                            className="admin-input"
+                                            value={enrollForm.group}
+                                            onChange={(e) => setEnrollForm({ ...enrollForm, group: e.target.value })}
+                                        >
+                                            <option value="">Unassigned</option>
+                                            {availableGroups.map(g => (
+                                                <option key={g} value={g}>{g}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+
+                                <div className="cm-modal-footer" style={{ padding: '20px 0 0 0', borderTop: 'none' }}>
+                                    <button type="button" className="admin-btn-outline" onClick={() => setShowStudentModal(false)}>Cancel</button>
+                                    <button
+                                        type="submit"
+                                        className="admin-btn-primary"
+                                        style={{ background: '#10B981', opacity: enrollForm.id && enrollForm.name ? 1 : 0.5 }}
+                                        disabled={!enrollForm.name}
+                                    >
+                                        Enroll Student
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showGroupFormModal && targetBatchForGroupForm && (
+                <div className="cm-modal-overlay" style={{ zIndex: 1050 }} onClick={() => !isSubmittingGroupForm && setShowGroupFormModal(false)}>
+                    <div className="cm-modal" style={{ maxWidth: '520px' }} onClick={e => e.stopPropagation()}>
+                        <div className="cm-modal-header">
+                            <div>
+                                <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
+                                    {editingGroupRecord ? 'Edit Batch Group' : `Create Group in ${targetBatchForGroupForm.name}`}
+                                </h2>
+                                <p style={{ color: '#64748B', fontSize: '14px', marginTop: '2px' }}>
+                                    {editingGroupRecord
+                                        ? 'Update group name, capacity, dates, or status.'
+                                        : 'Configure details for one or more groups in this batch.'}
+                                </p>
+                            </div>
+                            <button className="cm-modal-close" type="button" onClick={() => !isSubmittingGroupForm && setShowGroupFormModal(false)}><X size={20} /></button>
+                        </div>
+                        <form onSubmit={handleSaveGroupForm}>
+                            <div className="cm-modal-body" style={{ padding: '24px', maxHeight: '68vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                {groupDrafts.map((draft, idx) => (
+                                    <div
+                                        key={idx}
+                                        style={{
+                                            background: !editingGroupRecord && groupDrafts.length > 1 ? '#F8FAFC' : 'transparent',
+                                            border: !editingGroupRecord && groupDrafts.length > 1 ? '1px solid #E2E8F0' : 'none',
+                                            borderRadius: !editingGroupRecord && groupDrafts.length > 1 ? '16px' : '0px',
+                                            padding: !editingGroupRecord && groupDrafts.length > 1 ? '18px' : '0px'
+                                        }}
+                                    >
+                                        {!editingGroupRecord && groupDrafts.length > 1 && (
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                                                <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                                    New Group #{idx + 1}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRemoveGroupDraft(idx)}
+                                                    style={{
+                                                        background: '#FFFFFF', border: '1px solid #E2E8F0', color: '#EF4444',
+                                                        borderRadius: '8px', width: '28px', height: '28px',
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                                                    }}
+                                                    title="Remove group"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr' }}>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">Group Name</label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    autoFocus={idx === 0}
+                                                    placeholder="e.g. Group A"
+                                                    className="admin-input"
+                                                    value={draft.name}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { name: e.target.value })}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="cm-form-grid" style={{ gridTemplateColumns: draft.status === 'Upcoming' ? '1fr 1fr' : '1fr', marginTop: '16px' }}>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">Commencement Date</label>
+                                                <input
+                                                    type="date"
+                                                    className="admin-input"
+                                                    value={draft.startDate}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { startDate: e.target.value })}
+                                                />
+                                            </div>
+                                            {draft.status === 'Upcoming' && (
+                                                <div className="cm-form-group">
+                                                    <label className="metric-label">Registration Deadline</label>
+                                                    <input
+                                                        type="date"
+                                                        className="admin-input"
+                                                        value={draft.registrationDeadline}
+                                                        onChange={(e) => handleUpdateGroupDraft(idx, { registrationDeadline: e.target.value })}
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: '16px' }}>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">Max Enrollments</label>
+                                                <input
+                                                    type="number"
+                                                    min={1}
+                                                    placeholder="No limit"
+                                                    className="admin-input"
+                                                    value={draft.maxStudents}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { maxStudents: e.target.value })}
+                                                />
+                                            </div>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">{editingGroupRecord ? 'Status' : 'Initial Status'}</label>
+                                                <select
+                                                    className="admin-input"
+                                                    value={draft.status}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { status: e.target.value })}
+                                                >
+                                                    <option value="Active">Active</option>
+                                                    <option value="Upcoming">Upcoming</option>
+                                                    <option value="Close">Close</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+
+                                {!editingGroupRecord && (
+                                    <button
+                                        type="button"
+                                        onClick={handleAddGroupDraft}
+                                        disabled={isSubmittingGroupForm}
+                                        style={{
+                                            width: '100%',
+                                            padding: '12px 16px',
+                                            borderRadius: '12px',
+                                            border: '1.5px dashed #CBD5E1',
+                                            background: '#F8FAFC',
+                                            color: 'var(--primary-color)',
+                                            fontSize: '14px',
+                                            fontWeight: 700,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            gap: '8px',
+                                            cursor: 'pointer'
+                                        }}
+                                        className="hover-bg-slate"
+                                    >
+                                        <Plus size={18} /> Add Another Group
+                                    </button>
+                                )}
+                            </div>
+                            <div className="cm-modal-footer" style={{ borderTop: 'none', paddingTop: 0, paddingBottom: '24px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                                <button type="button" className="admin-btn-outline" onClick={() => setShowGroupFormModal(false)} disabled={isSubmittingGroupForm}>Cancel</button>
+                                <button
+                                    type="submit"
+                                    className="admin-btn-primary"
+                                    style={{ background: 'var(--primary-color)' }}
+                                    disabled={isSubmittingGroupForm}
+                                >
+                                    {isSubmittingGroupForm
+                                        ? 'Saving...'
+                                        : editingGroupRecord
+                                            ? 'Save Group'
+                                            : groupDrafts.length > 1
+                                                ? `Create ${groupDrafts.length} Groups`
+                                                : 'Create Group'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {showBatchModal && (
+                <div className="cm-modal-overlay">
+                    <div className="cm-modal" style={{ maxWidth: '500px' }}>
+                        <div className="cm-modal-header">
+                            <div>
+                                <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Add New Intake Batch</h2>
+                                <p style={{ color: '#64748B', fontSize: '14px', marginTop: '2px' }}>Configure essential details for the new academic cycle.</p>
+                            </div>
+                            <button className="cm-modal-close" onClick={() => setShowBatchModal(false)}><X size={20} /></button>
+                        </div>
+                        <form onSubmit={handleAddBatchSubmit}>
+                            <div className="cm-modal-body" style={{ padding: '24px' }}>
+                                <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr' }}>
+                                    <div className="cm-form-group">
+                                        <label className="metric-label">Batch Name</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            placeholder="e.g. Batch 04"
+                                            className="admin-input"
+                                            value={batchForm.name}
+                                            onChange={(e) => setBatchForm({ ...batchForm, name: e.target.value })}
+                                        />
+                                    </div>
+                                    <div className="cm-form-group">
+                                        <label className="metric-label">Subtitle / Label</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            placeholder="e.g. Academic Intake Phase"
+                                            className="admin-input"
+                                            value={batchForm.subtitle}
+                                            onChange={(e) => setBatchForm({ ...batchForm, subtitle: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="cm-form-grid" style={{ gridTemplateColumns: batchForm.status === 'Upcoming' ? '1fr 1fr' : '1fr', marginTop: '16px' }}>
+                                    <div className="cm-form-group">
+                                        <label className="metric-label">Commencement Date</label>
+                                        <input
+                                            type="date"
+                                            required
+                                            className="admin-input"
+                                            value={batchForm.startDate}
+                                            onChange={(e) => setBatchForm({ ...batchForm, startDate: e.target.value })}
+                                        />
+                                    </div>
+                                    {batchForm.status === 'Upcoming' && (
+                                        <div className="cm-form-group">
+                                            <label className="metric-label">Registration Deadline</label>
+                                            <input
+                                                type="date"
+                                                className="admin-input"
+                                                value={batchForm.registrationDeadline}
+                                                onChange={(e) => setBatchForm({ ...batchForm, registrationDeadline: e.target.value })}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: '16px' }}>
+                                    <div className="cm-form-group">
+                                        <label className="metric-label">Max Enrollments</label>
+                                        <input
+                                            type="number"
+                                            required
+                                            className="admin-input"
+                                            value={batchForm.maxEnrollments}
+                                            onChange={(e) => setBatchForm({ ...batchForm, maxEnrollments: e.target.value })}
+                                        />
+                                    </div>
+                                    <div className="cm-form-group">
+                                        <label className="metric-label">Initial Status</label>
+                                        <select
+                                            className="admin-input"
+                                            value={batchForm.status}
+                                            onChange={(e) => setBatchForm({ ...batchForm, status: e.target.value })}
+                                        >
+                                            <option value="Upcoming">Upcoming</option>
+                                            <option value="Active">Active</option>
+                                            <option value="Close">Close</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="cm-modal-footer" style={{ borderTop: 'none', paddingTop: 0, paddingBottom: '24px' }}>
+                                <button type="button" className="admin-btn-outline" onClick={() => setShowBatchModal(false)}>Cancel</button>
+                                <button
+                                    type="submit"
+                                    className="admin-btn-primary"
+                                    style={{ background: 'var(--primary-color)' }}
+                                    disabled={isSubmittingBatch}
+                                >
+                                    {isSubmittingBatch ? 'Creating...' : 'Create Batch'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {showVideoModal && (
+                <div className="cm-modal-overlay">
+                    <div className="cm-modal" style={{ maxWidth: '480px' }}>
+                        <div className="cm-modal-header" style={{ borderBottom: '1px solid #F1F5F9', padding: '24px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                                <div style={{ width: '40px', height: '40px', background: '#FFF1F2', color: '#E11D48', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <Video size={20} />
+                                </div>
+                                <div>
+                                    <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>{editingMaterial ? 'Edit Lesson Recording' : 'Add Lesson Recording'}</h2>
+                                    <p style={{ color: '#64748B', fontSize: '13px', marginTop: '2px' }}>{editingMaterial ? 'Update video resource details.' : 'Attach a new video resource to this module.'}</p>
+                                </div>
+                            </div>
+                            <button className="cm-modal-close" onClick={() => { setShowVideoModal(false); setEditingMaterial(null); setVideoForm({ title: '', url: '', duration: '' }); }}><X size={20} /></button>
+                        </div>
+                        <form onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (!materialsSelectedSemesterId || !materialsSelectedModuleId) return;
+
+                            try {
+                                const targetBatch = batches.find(b => b.name === selectedBatch);
+                                if (!targetBatch || !targetBatch.id) {
+                                    toast.error('No active batch found to save changes.');
+                                    return;
+                                }
+
+                                let updatedSemesters = [];
+                                if (editingMaterial) {
+                                    updatedSemesters = materialsSemesters.map(sem => {
+                                        if (sem.id !== materialsSelectedSemesterId) return sem;
+                                        return {
+                                            ...sem,
+                                            modules: sem.modules.map((mod: any) => {
+                                                if (mod.id !== materialsSelectedModuleId) return mod;
+                                                return {
+                                                    ...mod,
+                                                    materials: mod.materials.map((mat: any) => {
+                                                        if (mat.title !== editingMaterialOriginalTitle) return mat;
+                                                        return {
+                                                            ...mat,
+                                                            title: videoForm.title,
+                                                            url: videoForm.url,
+                                                            size: videoForm.duration || '0:00'
+                                                        };
+                                                    })
+                                                };
+                                            })
+                                        };
+                                    });
+                                } else {
+                                    const newVideo = {
+                                        title: videoForm.title,
+                                        type: 'Video',
+                                        size: videoForm.duration || '0:00',
+                                        locked: false,
+                                        url: videoForm.url,
+                                        addedAt: new Date().toISOString()
+                                    };
+                                    updatedSemesters = materialsSemesters.map(sem => {
+                                        if (sem.id !== materialsSelectedSemesterId) return sem;
+                                        return { ...sem, modules: sem.modules.map((mod: any) => mod.id !== materialsSelectedModuleId ? mod : { ...mod, materials: [...mod.materials, newVideo] }) };
+                                    });
+                                }
+
+                                const payload = {
+                                    name: targetBatch.name,
+                                    start_date: targetBatch.startDate,
+                                    registration_deadline: targetBatch.registrationDeadline || null,
+                                    max_enrollments: parseInt(targetBatch.maxEnrollments) || 50,
+                                    status: targetBatch.status,
+                                    instructor_id: targetBatch.lecturerId || null,
+                                    materials: updatedSemesters
+                                };
+
+                                await batchService.update(id!, targetBatch.id, payload);
+                                setMaterialsSemesters(updatedSemesters);
+                                setBatches(prev => prev.map(b => b.id === targetBatch.id ? { ...b, materials: updatedSemesters } : b));
+                                toast.success(editingMaterial ? 'Lesson recording updated successfully in database!' : 'Lesson recording added successfully to database!');
+                            } catch (err: any) {
+                                console.error('Failed to save lesson recording:', err);
+                                toast.error(err.response?.data?.message || 'Failed to save lesson recording in database.');
+                            }
+
+                            setShowVideoModal(false);
+                            setVideoForm({ title: '', url: '', duration: '' });
+                            setEditingMaterial(null);
+                        }}>
+                            <div className="cm-modal-body" style={{ padding: '24px' }}>
+                                <div className="cm-form-group">
+                                    <label style={{ color: '#475569', fontWeight: 600, marginBottom: '8px', display: 'block' }}>Video Title</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        placeholder="e.g. Lecture 05: Intermediate JavaScript"
+                                        className="admin-input"
+                                        value={videoForm.title}
+                                        onChange={(e) => setVideoForm({ ...videoForm, title: e.target.value })}
+                                        style={{ width: '100%', height: '45px' }}
+                                    />
+                                </div>
+                                <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: '20px' }}>
+                                    <div className="cm-form-group">
+                                        <label style={{ color: '#475569', fontWeight: 600, marginBottom: '8px', display: 'block' }}>Platform / URL</label>
+                                        <input
+                                            type="text"
+                                            required
+                                            placeholder="YouTube/Vimeo Link"
+                                            className="admin-input"
+                                            value={videoForm.url}
+                                            onChange={(e) => setVideoForm({ ...videoForm, url: e.target.value })}
+                                        />
+                                    </div>
+                                    <div className="cm-form-group">
+                                        <label style={{ color: '#475569', fontWeight: 600, marginBottom: '8px', display: 'block' }}>Duration</label>
+                                        <input
+                                            type="text"
+                                            placeholder="e.g. 1h 20m"
+                                            className="admin-input"
+                                            value={videoForm.duration}
+                                            onChange={(e) => setVideoForm({ ...videoForm, duration: e.target.value })}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                            <div className="cm-modal-footer" style={{ padding: '0 24px 24px 24px', borderTop: 'none', justifyContent: 'flex-end', gap: '12px' }}>
+                                <button type="button" className="admin-btn-outline" style={{ height: '42px', padding: '0 20px' }} onClick={() => { setShowVideoModal(false); setEditingMaterial(null); setVideoForm({ title: '', url: '', duration: '' }); }}>Cancel</button>
+                                <button type="submit" className="admin-btn-primary" style={{ background: '#E11D48', height: '42px', padding: '0 24px' }}>{editingMaterial ? 'Save Changes' : 'Add Recording'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {showFileModal && (
+                <div className="cm-modal-overlay">
+                    <div className="cm-modal" style={{ maxWidth: '480px' }}>
+                        <div className="cm-modal-header" style={{ borderBottom: '1px solid #F1F5F9', padding: '24px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                                <div style={{ width: '40px', height: '40px', background: '#EFF6FF', color: '#1D4ED8', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <Upload size={20} />
+                                </div>
+                                <div>
+                                    <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>{editingMaterial ? 'Edit Course Material' : 'Upload Course Material'}</h2>
+                                    <p style={{ color: '#64748B', fontSize: '13px', marginTop: '2px' }}>{editingMaterial ? 'Update study guides, PDF notes or extra resources.' : 'Upload study guides, PDF notes or extra resources.'}</p>
+                                </div>
+                            </div>
+                            <button className="cm-modal-close" onClick={() => { setShowFileModal(false); setSelectedFile(null); setFileForm({ title: '', type: 'PDF', link: '' }); setEditingMaterial(null); }}><X size={20} /></button>
+                        </div>
+                        <form onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (!materialsSelectedSemesterId || !materialsSelectedModuleId) return;
+
+                            try {
+                                const targetBatch = batches.find(b => b.name === selectedBatch);
+                                if (!targetBatch || !targetBatch.id) {
+                                    toast.error('No active batch found to save materials to database.');
+                                    return;
+                                }
+
+                                let uploadedUrl = fileForm.link || '';
+                                let fileSize = 'Cloud Link';
+
+                                if (selectedFile) {
+                                    toast.info('Uploading file, please wait...');
+                                    const uploadRes = await batchService.uploadMaterial(targetBatch.id, selectedFile);
+                                    uploadedUrl = uploadRes.url;
+
+                                    const bytes = uploadRes.size || selectedFile.size;
+                                    if (bytes === 0) fileSize = '0 Bytes';
+                                    else {
+                                        const k = 1024;
+                                        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+                                        const i = Math.floor(Math.log(bytes) / Math.log(k));
+                                        fileSize = parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+                                    }
+                                } else if (!editingMaterial) {
+                                    toast.error('Please select a file to upload.');
+                                    return;
+                                }
+
+                                let updatedSemesters = [];
+                                if (editingMaterial) {
+                                    updatedSemesters = materialsSemesters.map(sem => {
+                                        if (sem.id !== materialsSelectedSemesterId) return sem;
+                                        return {
+                                            ...sem,
+                                            modules: sem.modules.map((mod: any) => {
+                                                if (mod.id !== materialsSelectedModuleId) return mod;
+                                                return {
+                                                    ...mod,
+                                                    materials: mod.materials.map((mat: any) => {
+                                                        if (mat.title !== editingMaterialOriginalTitle) return mat;
+                                                        return {
+                                                            ...mat,
+                                                            title: fileForm.title,
+                                                            type: fileForm.type,
+                                                            size: selectedFile ? fileSize : (mat.size || 'Cloud Link'),
+                                                            url: uploadedUrl,
+                                                            link: uploadedUrl
+                                                        };
+                                                    })
+                                                };
+                                            })
+                                        };
+                                    });
+                                } else {
+                                    const newFile = {
+                                        title: fileForm.title,
+                                        type: fileForm.type,
+                                        size: fileSize,
+                                        locked: false,
+                                        addedAt: new Date().toISOString(),
+                                        url: uploadedUrl,
+                                        link: uploadedUrl
+                                    };
+                                    updatedSemesters = materialsSemesters.map(sem => {
+                                        if (sem.id !== materialsSelectedSemesterId) return sem;
+                                        return { ...sem, modules: sem.modules.map((mod: any) => mod.id !== materialsSelectedModuleId ? mod : { ...mod, materials: [...mod.materials, newFile] }) };
+                                    });
+                                }
+
+
+                                const payload = {
+                                    name: targetBatch.name,
+                                    start_date: targetBatch.startDate,
+                                    registration_deadline: targetBatch.registrationDeadline || null,
+                                    max_enrollments: parseInt(targetBatch.maxEnrollments) || 50,
+                                    status: targetBatch.status,
+                                    instructor_id: targetBatch.lecturerId || null,
+                                    materials: updatedSemesters
+                                };
+
+                                await batchService.update(id!, targetBatch.id, payload);
+                                setMaterialsSemesters(updatedSemesters);
+
+
+                                setBatches(prev => prev.map(b => b.id === targetBatch.id ? { ...b, materials: updatedSemesters } : b));
+
+                                toast.success(editingMaterial ? 'Course material updated successfully in database!' : 'Course material added successfully to database!');
+                            } catch (err: any) {
+                                console.error('Failed to save course material:', err);
+                                toast.error(err.response?.data?.message || 'Failed to persist course material in database.');
+                            }
+
+                            setShowFileModal(false);
+                            setFileForm({ title: '', type: 'PDF', link: '' });
+                            setSelectedFile(null);
+                            setEditingMaterial(null);
+                        }}>
+                            <div className="cm-modal-body" style={{ padding: '24px' }}>
+                                <div className="cm-form-group">
+                                    <label style={{ color: '#475569', fontWeight: 600, marginBottom: '8px', display: 'block' }}>Resource Title</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        placeholder="e.g. Chapter 01: Introduction PDF"
+                                        className="admin-input"
+                                        value={fileForm.title}
+                                        onChange={(e) => setFileForm({ ...fileForm, title: e.target.value })}
+                                        style={{ width: '100%', height: '45px' }}
+                                    />
+                                </div>
+                                <div className="cm-form-group" style={{ marginTop: '20px' }}>
+                                    <label style={{ color: '#475569', fontWeight: 600, marginBottom: '8px', display: 'block' }}>File Type</label>
+                                    <select
+                                        className="admin-input"
+                                        value={fileForm.type}
+                                        onChange={(e) => setFileForm({ ...fileForm, type: e.target.value })}
+                                        style={{ width: '100%', height: '45px' }}
+                                    >
+                                        <option value="PDF">PDF Document</option>
+                                        <option value="ZIP">ZIP Archive</option>
+                                        <option value="DOCX">DOCX File</option>
+                                        <option value="PPTX">PowerPoint</option>
+                                    </select>
+                                </div>
+                                <div className="cm-form-group" style={{ marginTop: '20px' }}>
+                                    <label style={{ color: '#475569', fontWeight: 600, marginBottom: '8px', display: 'block' }}>
+                                        Upload Document / File
+                                    </label>
+                                    <input
+                                        type="file"
+                                        required={!editingMaterial}
+                                        className="admin-input"
+                                        onChange={(e) => {
+                                            const file = e.target.files?.[0] || null;
+                                            setSelectedFile(file);
+                                            if (file && !fileForm.title) {
+                                                const titleWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+                                                setFileForm(prev => ({ ...prev, title: titleWithoutExt }));
+                                            }
+                                        }}
+                                        style={{ width: '100%', height: '45px', padding: '8px' }}
+                                    />
+                                    {editingMaterial && (
+                                        <span style={{ fontSize: '12px', color: '#64748B', display: 'block', marginTop: '6px' }}>
+                                            Leave empty to keep current file: <strong>{editingMaterial.title}</strong>
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                            <div className="cm-modal-footer" style={{ padding: '0 24px 24px 24px', borderTop: 'none', justifyContent: 'flex-end', gap: '12px' }}>
+                                <button type="button" className="admin-btn-outline" style={{ height: '42px', padding: '0 20px' }} onClick={() => { setShowFileModal(false); setSelectedFile(null); setFileForm({ title: '', type: 'PDF', link: '' }); setEditingMaterial(null); }}>Cancel</button>
+                                <button type="submit" className="admin-btn-primary" style={{ background: '#1D4ED8', height: '42px', padding: '0 24px' }}>{editingMaterial ? 'Save Changes' : 'Add Material'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {showRejectModal && (
+                <div className="cm-modal-overlay" style={{ zIndex: 3000 }}>
+                    <div className="cm-modal" style={{ maxWidth: '450px' }}>
+                        <div className="cm-modal-header" style={{ borderBottom: '1px solid #F1F5F9', padding: '24px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                                <div style={{ width: '40px', height: '40px', background: '#FFF1F2', color: '#E11D48', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <XCircle size={20} />
+                                </div>
+                                <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>Reject</h2>
+                            </div>
+                            <button className="cm-modal-close" onClick={() => setShowRejectModal(false)}><X size={20} /></button>
+                        </div>
+                        <div className="cm-modal-body" style={{ padding: '24px' }}>
+                            <p style={{ color: '#64748B', fontSize: '14px', marginBottom: '20px' }}>Please provide a reason for rejecting this request. This will be visible to the applicant.</p>
+                            <div className="cm-form-group">
+                                <label style={{ color: '#475569', fontWeight: 600, marginBottom: '8px', display: 'block' }}>Rejection Reason</label>
+                                <textarea
+                                    className="admin-input"
+                                    placeholder="e.g. Incomplete documentation, prerequisite not met..."
+                                    rows={4}
+                                    value={rejectionReason}
+                                    onChange={(e) => setRejectionReason(e.target.value)}
+                                    style={{ width: '100%', resize: 'vertical', minHeight: '100px' }}
+                                ></textarea>
+                            </div>
+                        </div>
+                        <div className="cm-modal-footer" style={{ padding: '0 24px 24px 24px', borderTop: 'none', justifyContent: 'flex-end', gap: '12px' }}>
+                            <button className="admin-btn-outline" onClick={() => setShowRejectModal(false)}>Cancel</button>
+                            <button className="admin-btn-primary" style={{ background: '#E11D48' }} onClick={handleRejectConfirm} disabled={!rejectionReason.trim()}>Confirm Rejection</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showDetailsModal && selectedRequestDetails && (() => {
+                const isEnrollment = selectedRequestDetails.requestType === 'enrollment';
+                const app = selectedRequestDetails.rawApp;
+
+                return (
+                    <div className="cm-modal-overlay" style={{ zIndex: 1200 }}>
+                        <div className="cm-modal" style={{ maxWidth: isEnrollment ? '850px' : '600px' }}>
+                            <div className="cm-modal-header" style={{ borderBottom: '1px solid #F1F5F9', padding: '24px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                                    <div style={{ width: '40px', height: '40px', background: '#F0F9FF', color: '#0369A1', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                        <ClipboardList size={20} />
+                                    </div>
+                                    <div>
+                                        <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>
+                                            {isEnrollment ? 'Application Details' : 'Request Details'}
+                                        </h2>
+                                        <p style={{ color: '#64748B', fontSize: '13px', marginTop: '2px' }}>
+                                            {isEnrollment ? `Ref: ${selectedRequestDetails.id}` : 'Comprehensive overview of the submitted request.'}
+                                        </p>
+                                    </div>
+                                </div>
+                                <button className="cm-modal-close" onClick={() => setShowDetailsModal(false)}><X size={20} /></button>
+                            </div>
+
+                            <div className="cm-modal-body" style={{ padding: '24px', overflowY: 'auto', maxHeight: '70vh' }}>
+                                {isEnrollment ? (
+                                    <>
+                                        {app?.is_new_applicant && (
+                                            <div className="am-new-user-alert" style={{ marginBottom: '20px' }}>
+                                                <div className="am-alert-icon"><UserCheck size={20} /></div>
+                                                <div className="am-alert-text">
+                                                    <strong>New Applicant Verification</strong>
+                                                    <p>This applicant is new to the system. Please verify identity documents carefully before first-level approval.</p>
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        <div className="am-section-divider">
+                                            <h4><User size={16} /> Personal Information</h4>
+                                        </div>
+                                        <div className="am-details-grid">
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Student Name</span>
+                                                <span className="am-value">{app?.display_name || app?.applicant_name || selectedRequestDetails.name}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">NIC Number</span>
+                                                <span className="am-value">{app?.applicant_nic || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Email Address</span>
+                                                <span className="am-value">{app?.applicant_email || selectedRequestDetails.email || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Phone Number</span>
+                                                <span className="am-value">{app?.phone || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">WhatsApp Number</span>
+                                                <span className="am-value">{app?.whatsapp || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Home Phone</span>
+                                                <span className="am-value">{app?.home_phone || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Guardian Phone</span>
+                                                <span className="am-value">{app?.guardian_phone || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Date of Birth</span>
+                                                <span className="am-value">{app?.dob ? app.dob.split('T')[0] : 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Sex / Gender</span>
+                                                <span className="am-value">{app?.sex || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Civil Status</span>
+                                                <span className="am-value">{app?.civil_status || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">District</span>
+                                                <span className="am-value">{app?.district || 'N/A'}</span>
+                                            </div>
+                                            <div className="am-detail-item full-width">
+                                                <span className="am-label">Home Address</span>
+                                                <span className="am-value">{app?.address || 'N/A'}</span>
+                                            </div>
+                                        </div>
+
+                                        <div className="am-section-divider">
+                                            <h4><FileText size={16} /> Employee Information</h4>
+                                        </div>
+                                        <div className="am-details-grid">
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Employment Title / Designation</span>
+                                                <span className="am-value">{app?.employment_title || 'Not Employed'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Official Address</span>
+                                                <span className="am-value">{app?.official_address || 'N/A'}</span>
+                                            </div>
+                                        </div>
+
+                                        <div className="am-section-divider">
+                                            <h4><Award size={16} /> Academic Qualifications</h4>
+                                        </div>
+                                        <div className="am-qual-blocks">
+                                            <div className="am-qual-card">
+                                                <div className="am-qual-header">
+                                                    <h5>G.C.E. O/L Results</h5>
+                                                    <span>Year: {app?.ol_year || 'N/A'} • Index: {app?.ol_index || 'N/A'}</span>
+                                                </div>
+                                                <table className="am-qual-table">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Subject</th>
+                                                            <th style={{ textAlign: 'center' }}>Grade</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {(app?.ol_subjects || []).map((sub: any, i: number) => (
+                                                            <tr key={i}>
+                                                                <td>{sub.subject}</td>
+                                                                <td style={{ textAlign: 'center' }}><span className="am-grade-sm">{sub.grade}</span></td>
+                                                            </tr>
+                                                        ))}
+                                                        {(!app?.ol_subjects || app.ol_subjects.length === 0) && (
+                                                            <tr>
+                                                                <td colSpan={2} style={{ textAlign: 'center', color: '#94A3B8' }}>No O/L subjects recorded</td>
+                                                            </tr>
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            <div className="am-qual-card">
+                                                <div className="am-qual-header">
+                                                    <h5>G.C.E. A/L Results</h5>
+                                                    <span>Year: {app?.al_year || 'N/A'} • Index: {app?.al_index || 'N/A'}</span>
+                                                </div>
+                                                <table className="am-qual-table">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Subject</th>
+                                                            <th style={{ textAlign: 'center' }}>Grade</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {(app?.al_subjects || []).map((sub: any, i: number) => (
+                                                            <tr key={i}>
+                                                                <td>{sub.subject}</td>
+                                                                <td style={{ textAlign: 'center' }}><span className="am-grade-sm">{sub.grade}</span></td>
+                                                            </tr>
+                                                        ))}
+                                                        {(!app?.al_subjects || app.al_subjects.length === 0) && (
+                                                            <tr>
+                                                                <td colSpan={2} style={{ textAlign: 'center', color: '#94A3B8' }}>No A/L subjects recorded</td>
+                                                            </tr>
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </div>
+
+                                        {app?.other_qualifications && (
+                                            <div style={{ marginTop: '16px', background: '#F8FAFC', padding: '12px 16px', borderRadius: '8px', border: '1px solid #E2E8F0', width: '100%' }}>
+                                                <h5 style={{ fontWeight: 600, color: '#334155', marginBottom: '6px', fontSize: '13px' }}>Other Qualifications</h5>
+                                                <p style={{ fontSize: '13px', color: '#475569', margin: 0 }}>{app.other_qualifications}</p>
+                                            </div>
+                                        )}
+
+
+                                    </>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                        <div className="am-section-divider" style={{ marginTop: 0 }}>
+                                            <h4><User size={16} /> Personal Information</h4>
+                                        </div>
+                                        <div className="am-details-grid">
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Student Name</span>
+                                                <span className="am-value">{selectedRequestDetails.name}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Registration Number</span>
+                                                <span className="am-value">{selectedRequestDetails.studentNumber || 'CODL/2404'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">NIC Number</span>
+                                                <span className="am-value">{selectedRequestDetails.nic || '199912345678'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Email Address</span>
+                                                <span className="am-value">{selectedRequestDetails.email || 'hiruni@example.com'}</span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Contact Phone</span>
+                                                <span className="am-value">{selectedRequestDetails.phone || '0721234567'}</span>
+                                            </div>
+                                            <div className="am-detail-item full-width">
+                                                <span className="am-label">Home Address</span>
+                                                <span className="am-value">{selectedRequestDetails.address || '123, Central Avenue, Colombo 03'}</span>
+                                            </div>
+                                        </div>
+
+                                        <div className="am-section-divider">
+                                            <h4><FileText size={16} /> Request Details</h4>
+                                        </div>
+                                        <div className="am-details-grid">
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Request Type</span>
+                                                <span className="am-value" style={{ textTransform: 'capitalize' }}>
+                                                    {selectedRequestDetails.type === 'regular' ? 'Exam Application' :
+                                                        (selectedRequestDetails.type === 'postponements' ? 'Postponement' :
+                                                            (selectedRequestDetails.type === 'reattempts' ? 'Reattempt' : selectedRequestDetails.type || 'Approval Request'))}
+                                                </span>
+                                            </div>
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Target Semester</span>
+                                                <span className="am-value">{selectedRequestDetails.sem || 'Semester 1'}</span>
+                                            </div>
+                                            <div className="am-detail-item full-width">
+                                                <span className="am-label">Subject / Exam Title</span>
+                                                <span className="am-value">{selectedRequestDetails.subject}</span>
+                                            </div>
+                                            {selectedRequestDetails.type === 'postponements' && selectedRequestDetails.salutation && (
+                                                <>
+                                                    <div className="am-detail-item">
+                                                        <span className="am-label">Salutation / Status</span>
+                                                        <span className="am-value">{selectedRequestDetails.salutation}</span>
+                                                    </div>
+                                                    <div className="am-detail-item">
+                                                        <span className="am-label">Course Offered</span>
+                                                        <span className="am-value">{selectedRequestDetails.courseOffered}</span>
+                                                    </div>
+                                                    <div className="am-detail-item">
+                                                        <span className="am-label">Academic Year</span>
+                                                        <span className="am-value">{selectedRequestDetails.year}</span>
+                                                    </div>
+                                                    <div className="am-detail-item">
+                                                        <span className="am-label">Batch</span>
+                                                        <span className="am-value">{selectedRequestDetails.batch}</span>
+                                                    </div>
+                                                    <div className="am-detail-item full-width">
+                                                        <span className="am-label">Unable to Take Examination</span>
+                                                        <span className="am-value">{selectedRequestDetails.examUnableToTake}</span>
+                                                    </div>
+                                                    <div className="am-detail-item">
+                                                        <span className="am-label">Scheduled Exam Date</span>
+                                                        <span className="am-value">{selectedRequestDetails.examScheduledDate || 'N/A'}</span>
+                                                    </div>
+                                                    <div className="am-detail-item">
+                                                        <span className="am-label">Unable to Attend Date(s)</span>
+                                                        <span className="am-value">{selectedRequestDetails.unableDatesDetails}</span>
+                                                    </div>
+                                                </>
+                                            )}
+                                            {selectedRequestDetails.newDate && (
+                                                <div className="am-detail-item">
+                                                    <span className="am-label">Requested New Date</span>
+                                                    <span className="am-value">{selectedRequestDetails.newDate}</span>
+                                                </div>
+                                            )}
+                                            <div className="am-detail-item">
+                                                <span className="am-label">Submitted Date</span>
+                                                <span className="am-value">{selectedRequestDetails.date || '2026-05-26'}</span>
+                                            </div>
+                                            {selectedRequestDetails.reason && (
+                                                <div className="am-detail-item full-width">
+                                                    <span className="am-label">Reason for Request</span>
+                                                    <span className="am-value" style={{ fontStyle: 'italic', color: '#475569' }}>"{selectedRequestDetails.reason}"</span>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {selectedRequestDetails.subjects && selectedRequestDetails.subjects.length > 0 && (
+                                            <div style={{ marginTop: '12px' }}>
+                                                <div className="am-section-divider" style={{ marginBottom: '12px' }}>
+                                                    <h4><Layers size={16} /> Applying Subjects</h4>
+                                                </div>
+                                                <div style={{ background: '#F8FAFC', borderRadius: '12px', border: '1px solid #E2E8F0', overflow: 'hidden' }}>
+                                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                                                        <thead>
+                                                            <tr style={{ background: '#F1F5F9', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>
+                                                                <th style={{ padding: '10px 16px', fontWeight: 600, color: '#475569' }}>Subject Code</th>
+                                                                <th style={{ padding: '10px 16px', fontWeight: 600, color: '#475569' }}>Subject Name</th>
+                                                                <th style={{ padding: '10px 16px', fontWeight: 600, color: '#475569', textAlign: 'center' }}>Attempt</th>
+                                                                <th style={{ padding: '10px 16px', fontWeight: 600, color: '#475569', textAlign: 'center' }}>Taken</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {selectedRequestDetails.subjects.map((sub: any, idx: number) => (
+                                                                <tr key={idx} style={{ borderBottom: idx < selectedRequestDetails.subjects.length - 1 ? '1px solid #E2E8F0' : 'none' }}>
+                                                                    <td style={{ padding: '10px 16px', color: '#64748B', fontWeight: 700 }}>{sub.code || 'N/A'}</td>
+                                                                    <td style={{ padding: '10px 16px', color: '#334155', fontWeight: 600 }}>{sub.name}</td>
+                                                                    <td style={{ padding: '10px 16px', textAlign: 'center', color: '#0284C7', fontWeight: 700 }}>{sub.attempt || 1}</td>
+                                                                    <td style={{ padding: '10px 16px', textAlign: 'center' }}>
+                                                                        <span style={{
+                                                                            display: 'inline-block',
+                                                                            padding: '2px 8px',
+                                                                            borderRadius: '4px',
+                                                                            fontSize: '11px',
+                                                                            fontWeight: 700,
+                                                                            background: (sub.taken || sub.taken === undefined) ? '#DCFCE7' : '#F1F5F9',
+                                                                            color: (sub.taken || sub.taken === undefined) ? '#15803D' : '#64748B'
+                                                                        }}>
+                                                                            {(sub.taken || sub.taken === undefined) ? 'YES' : 'NO'}
+                                                                        </span>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                <div className="detail-item" style={{ gridColumn: 'span 2', marginTop: '20px', padding: '20px', background: '#F8FAFC', borderRadius: '16px', border: '1px solid #E2E8F0' }}>
+                                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#64748B', textTransform: 'uppercase', marginBottom: '16px', letterSpacing: '0.05em' }}>Approval Workflow Progress</label>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', position: 'relative' }}>
+                                        { }
+                                        <div style={{ position: 'absolute', top: '12px', left: '10%', right: '10%', height: '2px', background: '#E2E8F0', zIndex: 0 }}></div>
+
+                                        {[
+                                            { key: 'secretary', id: 'Secretary' },
+                                            { key: 'coordinator', id: 'Coordinator' },
+                                            { key: 'director', id: 'Director' }
+                                        ].map((stage, i) => {
+                                            const status = selectedRequestDetails.stages?.[stage.key] || 'pending';
+                                            const isActive = status !== 'pending';
+                                            const isApproved = status === 'approved';
+                                            const isRejected = status === 'rejected';
+
+                                            return (
+                                                <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', zIndex: 1, position: 'relative', width: '33.33%' }}>
+                                                    <div style={{
+                                                        width: '26px', height: '26px', borderRadius: '50%',
+                                                        background: isApproved ? '#10B981' : (isRejected ? '#EF4444' : '#FFFFFF'),
+                                                        border: `2px solid ${isApproved ? '#10B981' : (isRejected ? '#EF4444' : '#CBD5E1')}`,
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                        color: isActive ? '#FFFFFF' : '#CBD5E1',
+                                                        boxShadow: isActive ? '0 0 10px rgba(0,0,0,0.05)' : 'none'
+                                                    }}>
+                                                        {isApproved ? <Check size={14} strokeWidth={3} /> : (isRejected ? <X size={14} strokeWidth={3} /> : <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#CBD5E1' }}></div>)}
+                                                    </div>
+                                                    <div style={{ textAlign: 'center' }}>
+                                                        <div style={{ fontSize: '12px', fontWeight: 700, color: isActive ? '#1E293B' : '#94A3B8' }}>{stage.id}</div>
+                                                        <div style={{ fontSize: '10px', color: isApproved ? '#059669' : (isRejected ? '#DC2626' : '#94A3B8'), fontWeight: 600, textTransform: 'uppercase' }}>{status}</div>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                                {selectedRequestDetails.rejectionReason && (
+                                    <div className="detail-item" style={{ gridColumn: 'span 2', background: '#FFF1F2', padding: '16px', borderRadius: '12px', border: '1px solid #FECDD3', marginTop: '20px' }}>
+                                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#E11D48', textTransform: 'uppercase', marginBottom: '8px' }}>Rejection Remark</label>
+                                        <div style={{ color: '#9F1239', fontSize: '14px', lineHeight: 1.5 }}>{selectedRequestDetails.rejectionReason}</div>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="cm-modal-footer" style={{ padding: '24px', borderTop: '1px solid #F1F5F9', justifyContent: 'flex-end', display: 'flex', gap: '12px' }}>
+                                {(userRole === 'super_admin' || userRole === 'secretary') && (isEnrollment || selectedRequestDetails.requestType === 'approval') && (
+                                    <button
+                                        className="admin-btn-primary"
+                                        style={{ background: '#E11D48', padding: '10px 24px', borderRadius: '10px', marginRight: 'auto' }}
+                                        onClick={() => {
+                                            if (isEnrollment) {
+                                                handleDeleteApplication(selectedRequestDetails.realId);
+                                            } else {
+                                                setConfirmConfig({
+                                                    show: true,
+                                                    title: "Delete Approval Request",
+                                                    message: "Are you sure you want to delete this approval request completely? This action cannot be undone.",
+                                                    action: async () => {
+
+                                                        setApprovalRequests(prev => prev.filter(r => r.id !== selectedRequestDetails.id));
+
+
+                                                        try {
+                                                            if (selectedRequestDetails.isRealApplication) {
+                                                                await examApplicationService.delete(selectedRequestDetails.realId);
+                                                            } else if (selectedRequestDetails.isRealStudentRequest) {
+                                                                const reqType = selectedRequestDetails.requestType;
+                                                                if (reqType === 'postponement') {
+                                                                    await postponementRequestService.delete(selectedRequestDetails.requestKey);
+                                                                } else if (reqType === 'reattempt') {
+                                                                    await reattemptRequestService.delete(selectedRequestDetails.requestKey);
+                                                                }
+                                                            }
+                                                        } catch (err) {
+                                                            console.error('Failed to delete from database:', err);
+                                                        }
+
+                                                        toast.success("Request deleted successfully!");
+                                                        setConfirmConfig(prev => ({ ...prev, show: false }));
+                                                    }
+                                                });
+                                            }
+                                            setShowDetailsModal(false);
+                                        }}
+                                    >
+                                        <Trash2 size={18} style={{ marginRight: '8px' }} /> Delete Application
+                                    </button>
+                                )}
+                                {userRole !== 'super_admin' && ((selectedRequestDetails.status || 'pending').toLowerCase() === 'pending') && (
+                                    isEnrollment ? (
+                                        !app || (
+                                            (app.approval_level === 0 && userRole === 'secretary') ||
+                                            (app.approval_level === 1 && userRole === 'coordinator') ||
+                                            (app.approval_level === 2 && userRole === 'director')
+                                        )
+                                    ) : (
+                                        (userRole === 'secretary' && (selectedRequestDetails.stages?.secretary || 'pending').toLowerCase() === 'pending') ||
+                                        (userRole === 'coordinator' && (selectedRequestDetails.stages?.secretary || 'pending').toLowerCase() === 'approved' && (selectedRequestDetails.stages?.coordinator || 'pending').toLowerCase() === 'pending') ||
+                                        (userRole === 'director' && (selectedRequestDetails.stages?.coordinator || 'pending').toLowerCase() === 'approved' && (selectedRequestDetails.stages?.director || 'pending').toLowerCase() === 'pending')
+                                    )
+                                ) && (
+                                        <>
+                                            <button
+                                                className="admin-btn-primary"
+                                                style={{ background: '#E11D48', padding: '10px 24px', borderRadius: '10px' }}
+                                                onClick={() => handleRejectClick(isEnrollment ? selectedRequestDetails.realId : selectedRequestDetails.id, selectedRequestDetails.requestType)}
+                                            >
+                                                <XCircle size={18} style={{ marginRight: '8px' }} /> Reject
+                                            </button>
+                                            <button
+                                                className="admin-btn-primary"
+                                                style={{ background: '#10B981', padding: '10px 24px', borderRadius: '10px' }}
+                                                onClick={() => {
+                                                    handleActionRequest(isEnrollment ? selectedRequestDetails.realId : selectedRequestDetails.id, 'approved', selectedRequestDetails.requestType);
+                                                    setShowDetailsModal(false);
+                                                }}
+                                            >
+                                                <Check size={18} style={{ marginRight: '8px' }} /> Approve
+                                            </button>
+                                        </>
+                                    )}
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {confirmModal.show && (
+                <div
+                    className="cm-modal-overlay"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    onClick={() => {
+                        if (!isConfirmLoading) {
+                            setConfirmModal(prev => ({ ...prev, show: false }));
+                        }
+                    }}
+                >
+                    <div className="cm-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '400px', borderRadius: '16px', background: '#FFFFFF', padding: '24px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)' }}>
+                        <div className="cm-modal-header" style={{ borderBottom: 'none', padding: 0, marginBottom: '12px' }}>
+                            <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>{confirmModal.title}</h2>
+                        </div>
+                        <div className="cm-modal-body" style={{ padding: 0, marginBottom: '24px' }}>
+                            <p style={{ color: '#64748B', fontSize: '14px', lineHeight: 1.5, margin: 0 }}>{confirmModal.message}</p>
+                        </div>
+                        <div className="cm-modal-footer" style={{ borderTop: 'none', padding: 0, display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+                            <button
+                                className="admin-btn-outline"
+                                style={{ height: '38px', padding: '0 16px', borderRadius: '8px', cursor: isConfirmLoading ? 'not-allowed' : 'pointer', fontWeight: 600, border: '1px solid #E2E8F0', background: '#FFFFFF', color: '#475569' }}
+                                disabled={isConfirmLoading}
+                                onClick={() => setConfirmModal(prev => ({ ...prev, show: false }))}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                className="admin-btn-primary"
+                                style={{
+                                    height: '38px',
+                                    padding: '0 16px',
+                                    borderRadius: '8px',
+                                    cursor: isConfirmLoading ? 'not-allowed' : 'pointer',
+                                    fontWeight: 600,
+                                    border: 'none',
+                                    background: '#EF4444',
+                                    color: '#FFFFFF',
+                                    opacity: isConfirmLoading ? 0.7 : 1,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '8px'
+                                }}
+                                disabled={isConfirmLoading}
+                                onClick={async () => {
+                                    setIsConfirmLoading(true);
+                                    try {
+                                        await confirmModal.onConfirm();
+                                    } catch (err) {
+                                        console.error('Action failed:', err);
+                                    } finally {
+                                        setIsConfirmLoading(false);
+                                        setConfirmModal(prev => ({ ...prev, show: false }));
+                                    }
+                                }}
+                            >
+                                {isConfirmLoading ? (
+                                    <>
+                                        <div style={{ width: '16px', height: '16px', border: '2px solid rgba(255,255,255,0.3)', borderTopColor: '#fff', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />
+                                        Deleting...
+                                    </>
+                                ) : 'Confirm'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Batch Group Management Modal */}
+            {isGroupModalOpen && activeBatchForGroups && (
+                <div
+                    className="cm-modal-overlay"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
+                    onClick={() => !isSavingGroups && setIsGroupModalOpen(false)}
+                >
+                    <div
+                        className="cm-modal"
+                        onClick={e => e.stopPropagation()}
+                        style={{
+                            maxWidth: '820px',
+                            width: '92%',
+                            maxHeight: '90vh',
+                            overflowY: 'auto',
+                            borderRadius: '20px',
+                            background: '#FFFFFF',
+                            padding: '32px',
+                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+                        }}
+                    >
+                        {/* Modal Header */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px', borderBottom: '1px solid #F1F5F9', paddingBottom: '16px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: '#F5F3FF', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                    <Users size={22} />
+                                </div>
+                                <div>
+                                    <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                                        Manage Groups: {activeBatchForGroups.name}
+                                    </h2>
+                                    <p style={{ color: '#64748B', fontSize: '13px', margin: '4px 0 0 0' }}>
+                                        Create groups within this batch and assign or move students between groups.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => !isSavingGroups && setIsGroupModalOpen(false)}
+                                style={{ background: '#F1F5F9', border: 'none', width: '36px', height: '36px', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748B', cursor: 'pointer' }}
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        {/* Section 1: Batch Groups Configuration */}
+                        <div style={{ background: '#F8FAFC', borderRadius: '16px', padding: '20px', marginBottom: '24px', border: '1px solid #E2E8F0' }}>
+                            <label style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#475569', marginBottom: '12px', display: 'block' }}>
+                                1. Batch Groups
+                            </label>
+
+                            {/* Active Group Pills */}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
+                                {groupList.length === 0 ? (
+                                    <div style={{ fontSize: '13px', color: '#94A3B8', fontStyle: 'italic', padding: '6px 0' }}>
+                                        No groups created for this batch yet. Add your first group below (e.g. Group A, Group B).
+                                    </div>
+                                ) : (
+                                    groupList.map(groupName => {
+                                        const count = Object.values(studentGroupAssignments).filter(g => g === groupName).length;
+                                        return (
+                                            <div
+                                                key={groupName}
+                                                style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: '8px',
+                                                    padding: '6px 14px',
+                                                    borderRadius: '20px',
+                                                    background: '#FFFFFF',
+                                                    border: '1px solid #CBD5E1',
+                                                    fontSize: '13px',
+                                                    fontWeight: 700,
+                                                    color: '#1E293B',
+                                                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+                                                }}
+                                            >
+                                                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--primary-color)' }}></span>
+                                                <span>{groupName}</span>
+                                                <span style={{ fontSize: '11px', background: '#F1F5F9', padding: '2px 8px', borderRadius: '10px', color: '#64748B' }}>
+                                                    {count} {count === 1 ? 'student' : 'students'}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRemoveGroupFromBatch(groupName)}
+                                                    style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: 0, display: 'flex' }}
+                                                    title={`Remove ${groupName}`}
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
+
+                            {/* Add Group Input & Preset */}
+                            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                                <input
+                                    type="text"
+                                    placeholder="Enter group name (e.g. Group A, Group B)..."
+                                    className="admin-input"
+                                    style={{ flex: 1, height: '42px', fontSize: '14px', background: '#FFFFFF' }}
+                                    value={newGroupName}
+                                    onChange={(e) => setNewGroupName(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleAddGroupToBatch();
+                                        }
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className="admin-btn-primary"
+                                    style={{ height: '42px', padding: '0 18px', borderRadius: '10px', fontSize: '13px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}
+                                    onClick={handleAddGroupToBatch}
+                                >
+                                    <Plus size={16} /> Add Group
+                                </button>
+                                {groupList.length === 0 && (
+                                    <button
+                                        type="button"
+                                        className="admin-btn-secondary"
+                                        style={{ height: '42px', padding: '0 14px', borderRadius: '10px', fontSize: '12px', fontWeight: 700, background: '#FFFFFF', border: '1px solid #CBD5E1', color: '#475569', cursor: 'pointer' }}
+                                        onClick={() => {
+                                            setGroupList(['Group A', 'Group B']);
+                                            if (!bulkTargetGroup) setBulkTargetGroup('Group A');
+                                            toast.success('Added Group A & Group B presets.');
+                                        }}
+                                    >
+                                        Preset: Group A & B
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Section 2: Student Assignments */}
+                        <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+                                <div>
+                                    <label style={{ fontSize: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#475569', margin: 0 }}>
+                                        2. Student Group Assignments
+                                    </label>
+                                    <p style={{ color: '#64748B', fontSize: '12px', margin: '2px 0 0 0' }}>
+                                        Move individual students or select multiple students to assign them to a group in bulk.
+                                    </p>
+                                </div>
+
+                                {/* Modal Filter Controls */}
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                    <input
+                                        type="text"
+                                        placeholder="Search batch students..."
+                                        className="admin-input"
+                                        style={{ height: '36px', width: '180px', fontSize: '12px' }}
+                                        value={groupModalSearch}
+                                        onChange={(e) => setGroupModalSearch(e.target.value)}
+                                    />
+                                    <select
+                                        className="admin-input"
+                                        style={{ height: '36px', padding: '0 10px', fontSize: '12px' }}
+                                        value={groupModalFilter}
+                                        onChange={(e) => setGroupModalFilter(e.target.value)}
+                                    >
+                                        <option value="all">All Groups</option>
+                                        <option value="unassigned">Unassigned</option>
+                                        {groupList.map(g => (
+                                            <option key={g} value={g}>{g}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* Bulk Action Bar */}
+                            {groupList.length > 0 && (
+                                <div style={{ background: '#F1F5F9', padding: '10px 14px', borderRadius: '10px', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                        <input
+                                            type="checkbox"
+                                            id="selectAllBatchStudents"
+                                            checked={
+                                                batchStudentsForModal.length > 0 &&
+                                                batchStudentsForModal.every(s => selectedStudentsForBulk.includes(s.id))
+                                            }
+                                            onChange={(e) => {
+                                                if (e.target.checked) {
+                                                    setSelectedStudentsForBulk(batchStudentsForModal.map(s => s.id));
+                                                } else {
+                                                    setSelectedStudentsForBulk([]);
+                                                }
+                                            }}
+                                        />
+                                        <label htmlFor="selectAllBatchStudents" style={{ fontSize: '12px', fontWeight: 700, color: '#334155', cursor: 'pointer' }}>
+                                            Select All ({selectedStudentsForBulk.length} selected)
+                                        </label>
+                                    </div>
+
+                                    {selectedStudentsForBulk.length > 0 && (
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            <span style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>Assign selected to:</span>
+                                            <select
+                                                className="admin-input"
+                                                style={{ height: '32px', padding: '0 8px', fontSize: '12px' }}
+                                                value={bulkTargetGroup}
+                                                onChange={(e) => setBulkTargetGroup(e.target.value)}
+                                            >
+                                                <option value="">Unassigned</option>
+                                                {groupList.map(g => (
+                                                    <option key={g} value={g}>{g}</option>
+                                                ))}
+                                            </select>
+                                            <button
+                                                type="button"
+                                                className="admin-btn-primary"
+                                                style={{ height: '32px', padding: '0 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 700 }}
+                                                onClick={() => {
+                                                    setStudentGroupAssignments(prev => {
+                                                        const next = { ...prev };
+                                                        selectedStudentsForBulk.forEach(id => {
+                                                            next[id] = bulkTargetGroup || null;
+                                                        });
+                                                        return next;
+                                                    });
+                                                    toast.success(`Assigned ${selectedStudentsForBulk.length} students to ${bulkTargetGroup || 'Unassigned'}.`);
+                                                    setSelectedStudentsForBulk([]);
+                                                }}
+                                            >
+                                                Apply
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {/* Batch Students Table */}
+                            <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
+                                {batchStudentsForModal.length === 0 ? (
+                                    <div style={{ padding: '30px', textAlign: 'center', color: '#94A3B8', fontSize: '13px' }}>
+                                        No students found enrolled in this batch.
+                                    </div>
+                                ) : (
+                                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                                        <thead>
+                                            <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#64748B', textAlign: 'left' }}>
+                                                <th style={{ width: '40px', padding: '10px 12px' }}></th>
+                                                <th style={{ padding: '10px 12px' }}>Student</th>
+                                                <th style={{ padding: '10px 12px' }}>ID / Number</th>
+                                                <th style={{ padding: '10px 12px', width: '180px' }}>Assigned Group</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {batchStudentsForModal.map(student => {
+                                                const currentAssigned = studentGroupAssignments[student.id] || null;
+                                                const isSelected = selectedStudentsForBulk.includes(student.id);
+                                                return (
+                                                    <tr key={student.id} style={{ borderBottom: '1px solid #F1F5F9', background: isSelected ? '#F5F3FF' : '#FFFFFF' }}>
+                                                        <td style={{ padding: '10px 12px', textAlign: 'center' }}>
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={isSelected}
+                                                                onChange={(e) => {
+                                                                    if (e.target.checked) {
+                                                                        setSelectedStudentsForBulk(prev => [...prev, student.id]);
+                                                                    } else {
+                                                                        setSelectedStudentsForBulk(prev => prev.filter(id => id !== student.id));
+                                                                    }
+                                                                }}
+                                                            />
+                                                        </td>
+                                                        <td style={{ padding: '10px 12px' }}>
+                                                            <div style={{ fontWeight: 700, color: '#1E293B' }}>{student.displayName || student.name}</div>
+                                                            <div style={{ fontSize: '11px', color: '#64748B' }}>{student.email}</div>
+                                                        </td>
+                                                        <td style={{ padding: '10px 12px' }}>
+                                                            <span className="id-badge-minimal" style={{ fontSize: '11px' }}>{student.id}</span>
+                                                        </td>
+                                                        <td style={{ padding: '10px 12px' }}>
+                                                            <select
+                                                                className="admin-input"
+                                                                style={{
+                                                                    height: '32px',
+                                                                    padding: '0 8px',
+                                                                    fontSize: '12px',
+                                                                    fontWeight: 700,
+                                                                    background: currentAssigned ? '#F5F3FF' : '#F8FAFC',
+                                                                    color: currentAssigned ? 'var(--primary-color)' : '#64748B',
+                                                                    border: currentAssigned ? '1px solid #DDD6FE' : '1px solid #CBD5E1',
+                                                                    borderRadius: '8px',
+                                                                    cursor: 'pointer'
+                                                                }}
+                                                                value={currentAssigned || ''}
+                                                                onChange={(e) => {
+                                                                    const val = e.target.value || null;
+                                                                    setStudentGroupAssignments(prev => ({
+                                                                        ...prev,
+                                                                        [student.id]: val
+                                                                    }));
+                                                                }}
+                                                            >
+                                                                <option value="">Unassigned</option>
+                                                                {groupList.map(g => (
+                                                                    <option key={g} value={g}>{g}</option>
+                                                                ))}
+                                                            </select>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid #F1F5F9', paddingTop: '16px' }}>
+                            <button
+                                type="button"
+                                className="admin-btn-outline"
+                                style={{ height: '42px', padding: '0 20px', borderRadius: '10px', fontSize: '13px', fontWeight: 600 }}
+                                disabled={isSavingGroups}
+                                onClick={() => setIsGroupModalOpen(false)}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="admin-btn-primary"
+                                style={{ height: '42px', padding: '0 24px', borderRadius: '10px', fontSize: '13px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}
+                                disabled={isSavingGroups}
+                                onClick={handleSaveBatchGroups}
+                            >
+                                {isSavingGroups ? (
+                                    <>
+                                        <Loader size={16} style={{ animation: 'spin 0.7s linear infinite' }} />
+                                        <span>Saving Groups...</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Check size={16} />
+                                        <span>Save Group Changes</span>
+                                    </>
+                                )}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Coordinator Application Approval Modal with Group Assignment */}
+            {coordinatorApprovalModal.show && (
+                <div
+                    className="cm-modal-overlay"
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
+                    onClick={() => setCoordinatorApprovalModal(prev => ({ ...prev, show: false }))}
+                >
+                    <div
+                        className="cm-modal"
+                        onClick={e => e.stopPropagation()}
+                        style={{
+                            maxWidth: '480px',
+                            width: '92%',
+                            borderRadius: '20px',
+                            background: '#FFFFFF',
+                            padding: '28px',
+                            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+                        }}
+                    >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
+                            <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: '#ECFDF5', color: '#10B981', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <UserCheck size={22} />
+                            </div>
+                            <div>
+                                <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                                    {userRole === 'director' ? 'Director Approval & Group Assignment' : 'Coordinator Approval'}
+                                </h2>
+                                <p style={{ color: '#64748B', fontSize: '13px', margin: '2px 0 0 0' }}>Assign student to a group for {coordinatorApprovalModal.batchName}</p>
+                            </div>
+                        </div>
+
+                        <div style={{ background: '#F8FAFC', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #E2E8F0' }}>
+                            <div style={{ fontSize: '14px', color: '#1E293B', fontWeight: 700 }}>{coordinatorApprovalModal.studentName}</div>
+                            <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>Target Batch: {coordinatorApprovalModal.batchName}</div>
+                        </div>
+
+                        <div style={{ marginBottom: '20px' }}>
+                            <label style={{ fontSize: '13px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '10px' }}>
+                                Add Student to Group:
+                            </label>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                {coordinatorApprovalModal.availableGroups.map(groupName => (
+                                    <label
+                                        key={groupName}
+                                        style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '10px',
+                                            padding: '10px 14px',
+                                            borderRadius: '10px',
+                                            border: coordinatorApprovalModal.selectedGroup === groupName ? '2px solid var(--primary-color)' : '1px solid #CBD5E1',
+                                            background: coordinatorApprovalModal.selectedGroup === groupName ? '#F5F3FF' : '#FFFFFF',
+                                            cursor: 'pointer',
+                                            transition: 'all 0.15s ease'
+                                        }}
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="coord_group_choice"
+                                            value={groupName}
+                                            checked={coordinatorApprovalModal.selectedGroup === groupName}
+                                            onChange={() => setCoordinatorApprovalModal(prev => ({ ...prev, selectedGroup: groupName }))}
+                                        />
+                                        <span style={{ fontSize: '14px', fontWeight: 700, color: '#1E293B' }}>{groupName}</span>
+                                    </label>
+                                ))}
+                                <label
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '10px',
+                                        padding: '10px 14px',
+                                        borderRadius: '10px',
+                                        border: coordinatorApprovalModal.selectedGroup === '' ? '2px solid #94A3B8' : '1px solid #CBD5E1',
+                                        background: coordinatorApprovalModal.selectedGroup === '' ? '#F1F5F9' : '#FFFFFF',
+                                        cursor: 'pointer',
+                                        transition: 'all 0.15s ease'
+                                    }}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="coord_group_choice"
+                                        value=""
+                                        checked={coordinatorApprovalModal.selectedGroup === ''}
+                                        onChange={() => setCoordinatorApprovalModal(prev => ({ ...prev, selectedGroup: '' }))}
+                                    />
+                                    <span style={{ fontSize: '14px', fontWeight: 600, color: '#64748B' }}>Unassigned (Assign Later)</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div style={{ marginBottom: '20px' }}>
+                            <label style={{ fontSize: '13px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '6px' }}>
+                                Coordinator Comment (Optional):
+                            </label>
+                            <input
+                                type="text"
+                                placeholder="e.g. Approved and assigned to group"
+                                className="admin-input"
+                                style={{ width: '100%', height: '40px', fontSize: '13px' }}
+                                value={coordinatorApprovalModal.comment}
+                                onChange={(e) => setCoordinatorApprovalModal(prev => ({ ...prev, comment: e.target.value }))}
+                            />
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                            <button
+                                type="button"
+                                className="admin-btn-outline"
+                                style={{ height: '40px', padding: '0 16px', borderRadius: '10px', fontSize: '13px' }}
+                                onClick={() => setCoordinatorApprovalModal(prev => ({ ...prev, show: false }))}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="admin-btn-primary"
+                                style={{ height: '40px', padding: '0 20px', borderRadius: '10px', fontSize: '13px', fontWeight: 700, background: '#10B981', display: 'flex', alignItems: 'center', gap: '6px' }}
+                                onClick={() => {
+                                    handleActionRequest(
+                                        coordinatorApprovalModal.requestId,
+                                        'approved',
+                                        'enrollment',
+                                        coordinatorApprovalModal.comment,
+                                        coordinatorApprovalModal.selectedGroup || null
+                                    );
+                                    setCoordinatorApprovalModal(prev => ({ ...prev, show: false }));
+                                }}
+                            >
+                                <Check size={16} /> Confirm & Approve
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};

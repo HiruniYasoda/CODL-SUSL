@@ -541,6 +541,7 @@ export const announcementService = {
         course_id?: number | null;
         batch?: string | null;
         group?: string | null;
+        groups?: string[] | null;
         title: string;
         desc: string;
         type: string;
@@ -555,7 +556,11 @@ export const announcementService = {
             const formData = new FormData();
             Object.entries(data).forEach(([key, value]) => {
                 if (value !== null && value !== undefined) {
-                    formData.append(key, value as any);
+                    if (Array.isArray(value)) {
+                        value.forEach(item => formData.append(`${key}[]`, String(item)));
+                    } else {
+                        formData.append(key, value as any);
+                    }
                 }
             });
             payload = formData;

@@ -13,6 +13,7 @@ class Announcement extends Model
         'course_id',
         'batch',
         'group',
+        'groups',
         'title',
         'desc',
         'type',
@@ -21,6 +22,10 @@ class Announcement extends Model
         'attachment_url',
         'attachment_name',
         'attachment_size',
+    ];
+
+    protected $casts = [
+        'groups' => 'array',
     ];
 
     public function course()
