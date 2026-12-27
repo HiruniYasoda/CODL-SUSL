@@ -315,7 +315,7 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field">
                                     <span className="profile-info-value">{tempData.fullName}</span>
-                                    <span className="locked-badge"><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked"><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value">{profileData.fullName}</span>
@@ -328,7 +328,7 @@ export const Profile: React.FC = () => {
                                 <input
                                     type="text"
                                     name="displayName"
-                                    className="profile-input"
+                                    className="profile-info-input"
                                     value={tempData.displayName}
                                     onChange={handleChange}
                                     placeholder="Enter your display name"
@@ -343,7 +343,7 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field">
                                     <span className="profile-info-value">{tempData.nic}</span>
-                                    <span className="locked-badge"><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked"><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value">{profileData.nic}</span>
@@ -355,7 +355,7 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field">
                                     <span className="profile-info-value">{tempData.dob}</span>
-                                    <span className="locked-badge"><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked"><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value">{profileData.dob}</span>
@@ -367,7 +367,7 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field">
                                     <span className="profile-info-value">{tempData.sex}</span>
-                                    <span className="locked-badge"><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked"><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value">{profileData.sex}</span>
@@ -379,7 +379,7 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field">
                                     <span className="profile-info-value">{tempData.civilStatus}</span>
-                                    <span className="locked-badge"><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked"><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value">{profileData.civilStatus}</span>
@@ -401,7 +401,7 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field" style={{ minHeight: '60px', alignItems: 'flex-start' }}>
                                     <span className="profile-info-value" style={{ whiteSpace: 'pre-wrap' }}>{tempData.address}</span>
-                                    <span className="locked-badge" style={{ marginTop: '2px' }}><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked" style={{ marginTop: '2px' }}><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value" style={{ whiteSpace: 'pre-wrap' }}>{profileData.address}</span>
@@ -413,7 +413,7 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field">
                                     <span className="profile-info-value">{tempData.district}</span>
-                                    <span className="locked-badge"><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked"><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value">{profileData.district}</span>
@@ -425,9 +425,9 @@ export const Profile: React.FC = () => {
                             {isEditing ? (
                                 <div className="profile-locked-field">
                                     <span className="profile-info-value" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <Mail size={16} color="#6b7280" /> {tempData.email}
+                                        <Mail size={16} color="#6b7280" style={{ flexShrink: 0 }} /> <span style={{ overflowWrap: 'anywhere' }}>{tempData.email}</span>
                                     </span>
-                                    <span className="locked-badge"><Lock size={12} /> Locked</span>
+                                    <span className="locked-badge" title="Verified & Locked" aria-label="Locked"><Lock size={14} /></span>
                                 </div>
                             ) : (
                                 <span className="profile-info-value" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -492,8 +492,8 @@ export const Profile: React.FC = () => {
                         <div className="profile-section-icon"><GraduationCap size={24} /></div>
                         <h2 className="profile-section-title">Educational Qualifications</h2>
                         {isEditing && (
-                            <span className="locked-section-badge" style={{ marginLeft: 'auto' }}>
-                                <Lock size={14} /> Verified & Locked
+                            <span className="locked-section-badge" title="Verified & Locked" aria-label="Locked" style={{ marginLeft: 'auto' }}>
+                                <Lock size={14} />
                             </span>
                         )}
                     </div>

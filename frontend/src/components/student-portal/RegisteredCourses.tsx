@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { BookOpen, Calendar, Filter } from 'lucide-react';
-import { PendingStatusModal } from './PendingStatusModal';
 import { courseService } from '../../services/apiService';
 import './RegisteredCourses.css';
 
@@ -22,9 +21,6 @@ interface RegisteredCoursesProps {
 
 export const RegisteredCourses: React.FC<RegisteredCoursesProps> = ({ onSelect }) => {
     const [filter, setFilter] = useState<'All' | 'Degree' | 'Diploma' | 'Certification'>('All');
-    const [pendingApplications, setPendingApplications] = useState<any[]>([]);
-    const [pendingCourse, setPendingCourse] = useState<any>(null);
-    const [isModalOpen, setIsModalOpen] = useState(false);
     const [backendCourses, setBackendCourses] = useState<Course[]>([]);
     const [courseNotifications, setCourseNotifications] = useState<Record<string, number>>({});
 
@@ -57,9 +53,6 @@ export const RegisteredCourses: React.FC<RegisteredCoursesProps> = ({ onSelect }
                     batch: c.pivot?.batch || 'Batch TBD'
                 }));
                 setBackendCourses(mapped);
-
-                const pending = (data.pendingApplications || []).filter((app: any) => app.status === 'pending');
-                setPendingApplications(pending);
 
                 const notificationsMap: Record<string, number> = {};
 
@@ -169,67 +162,6 @@ export const RegisteredCourses: React.FC<RegisteredCoursesProps> = ({ onSelect }
 
     return (
         <div className="registered-Courses-wrapper">
-            {pendingApplications.length > 0 && (
-                <div className="pending-enrollment-section">
-                    <div className="registered-Courses-header no-border">
-                        <div className="rp-title-section">
-                            <BookOpen size={22} className="rp-title-icon warning" />
-                            <h2 className="rp-title warning">Pending Enrollments</h2>
-                        </div>
-                    </div>
-
-                    <div className="rp-grid spaced-top">
-                        {pendingApplications.map((app) => {
-                            const courseDetails = app.course || app;
-                            return (
-                                <div className="rp-card pending-card" key={app.id}>
-                                    <div className="rp-card-header">
-                                        <div className="rp-card-icon pending">
-                                            <BookOpen size={20} />
-                                        </div>
-                                        <span className="rp-badge pending">
-                                            Under Review
-                                        </span>
-                                    </div>
-
-                                    <div className="rp-card-body">
-                                        <h3 className="rp-course-title">{courseDetails.title || 'Course Application'}</h3>
-                                        <p className="rp-course-code">
-                                            {courseDetails.level ? `${courseDetails.level} • ` : ''}
-                                            {courseDetails.department || 'General'}
-                                            {app.batch?.name ? ` • ${app.batch.name}` : ''}
-                                        </p>
-                                    </div>
-
-                                    <div className="rp-card-info-text">
-                                        <span>
-                                            Your application was successfully submitted and is currently being reviewed by the administration.
-                                        </span>
-                                    </div>
-
-                                    <button
-                                        className="rp-access-btn warning"
-                                        onClick={() => {
-                                            setPendingCourse(app);
-                                            setIsModalOpen(true);
-                                        }}
-                                    >
-                                        View Status
-                                    </button>
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
-            )}
-
-            <PendingStatusModal
-                isOpen={isModalOpen}
-                onClose={() => setIsModalOpen(false)}
-                course={pendingCourse}
-                onApprove={() => {}}
-            />
-
             <div className="registered-Courses-header">
                 <div className="rp-title-section">
                     <BookOpen size={22} className="rp-title-icon" />

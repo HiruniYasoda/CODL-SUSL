@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-    ArrowLeft, ArrowRight, Search, HelpCircle, BookOpen, FileText, Calendar,
-    RefreshCw, Mail, UserPlus, AlertTriangle, Info
+    ArrowLeft, Search, HelpCircle, BookOpen, FileText, Calendar,
+    RefreshCw, Mail, UserPlus, AlertTriangle, Info, ChevronDown, PlayCircle
 } from 'lucide-react';
 import './HelpCenter.css';
 
@@ -23,27 +23,25 @@ interface Guide {
 
 export const HelpCenter: React.FC = () => {
     const { guideId } = useParams<{ guideId?: string }>();
-
-
     const lang = 'en';
 
     const [searchTerm, setSearchTerm] = useState('');
+    const [expandedGuideId, setExpandedGuideId] = useState<string | null>(guideId || 'create-account');
 
+    useEffect(() => {
+        if (guideId) {
+            setExpandedGuideId(guideId);
+        }
+    }, [guideId]);
 
     const branding = {
-        logo: '/images/logo.png',
-        institution: 'Centre for Open & Distance Learning',
-        university: 'Sabaragamuwa University of Sri Lanka',
         title: 'CODL Student Help Center',
         subtitle: 'Access step-by-step guides and documentation to navigate the educational portals easily.',
         searchPlaceholder: 'Search for guides, processes...',
-        langLabel: 'Language',
         backLabel: 'Back to Login',
-        backToHubLabel: 'Back to Help Center',
-        categoriesTitle: 'Guide Categories',
+        categoriesTitle: 'Help Guides',
         notesLabel: 'Important Notes',
         noResults: 'No guides match your search criteria.',
-        viewGuideLabel: 'View Guide',
         videoAlertSi: 'මෙම මාර්ගෝපදේශය සඳහා වන උපදෙස් වීඩියෝව දැනට සූදානම් වෙමින් පවතී.',
         videoAlertEn: 'The instructional video for this guide is currently being prepared.'
     };
@@ -58,7 +56,7 @@ export const HelpCenter: React.FC = () => {
             descSi: 'අයදුම්කරුගේ නව ගිණුම සකසා සක්‍රිය කරන ආකාරය',
             icon: UserPlus,
             color: 'var(--primary-color)',
-            videoId: 'ezbJwaLmOeM', 
+            videoId: 'ezbJwaLmOeM',
             introEn: 'To access CODL student features and submit applications, you need to create a secure personal portal. Watch the guide video below.',
             introSi: 'CODL ශිෂ්‍ය පහසුකම් භාවිතා කිරීමට සහ අයදුම්පත් ඉදිරිපත් කිරීමට, ඔබ ආරක්ෂිත පුද්ගලික ද්වාරයක් සෑදිය යුතුය. මේ සඳහා පහත වීඩියෝ මාර්ගෝපදේශය නරඹන්න.',
             notesEn: [
@@ -78,7 +76,7 @@ export const HelpCenter: React.FC = () => {
             descSi: 'පවතින අධ්‍යයන පාඨමාලා සඳහා අයදුම් කරන ආකාරය',
             icon: BookOpen,
             color: '#3B82F6',
-            videoId: '', 
+            videoId: '',
             introEn: 'View and enroll in new academic degrees, diplomas, or certificate programs offered by the Centre for Distance Learning. Watch the guide video below.',
             introSi: 'බාහිර හා දුරස්ථ අධ්‍යාපන මධ්‍යස්ථානය මඟින් පිරිනමනු ලබන නව උපාධි, ඩිප්ලෝමා හෝ සහතික පත්‍ර පාඨමාලාවකට ලියාපදිංචි වීමට අදාළ උපදෙස් මාලාව පහත වීඩියෝවෙන් නරඹන්න.',
             notesEn: [
@@ -167,139 +165,142 @@ export const HelpCenter: React.FC = () => {
         }
     ];
 
-    const currentGuide = guideId ? guides.find(g => g.id === guideId) : null;
-
     const filteredGuides = guides.filter(g => {
         const title = lang === 'en' ? g.titleEn : g.titleSi;
         const desc = lang === 'en' ? g.descEn : g.descSi;
-        return !searchTerm ||
-            title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            desc.toLowerCase().includes(searchTerm.toLowerCase());
+        const intro = lang === 'en' ? g.introEn : g.introSi;
+        const q = searchTerm.trim().toLowerCase();
+        return !q ||
+            title.toLowerCase().includes(q) ||
+            desc.toLowerCase().includes(q) ||
+            intro.toLowerCase().includes(q);
     });
+
+    const toggleGuide = (id: string) => {
+        setExpandedGuideId(prev => (prev === id ? null : id));
+    };
 
     return (
         <div className="help-center-page">
-            <div className="help-center-header">
-                <div className="hc-branding">
-                    <img src={branding.logo} alt="Logo" className="hc-logo" />
-                    <div className="hc-branding-text">
-                        <h2>{branding.institution}</h2>
-                        <p>{branding.university}</p>
-                    </div>
+            <div className="hc-top-nav">
+                <Link to="/login" className="hc-back-btn">
+                    <ArrowLeft size={16} /> {branding.backLabel}
+                </Link>
+            </div>
+
+            <div className="help-center-hero">
+                <h1>{branding.title}</h1>
+                <p>{branding.subtitle}</p>
+
+                <div className="hc-search-bar">
+                    <Search size={18} />
+                    <input
+                        type="text"
+                        placeholder={branding.searchPlaceholder}
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                    />
                 </div>
             </div>
 
-            {!currentGuide && (
-                <div style={{ marginBottom: '24px', display: 'flex' }}>
-                    <Link to="/login" className="hc-back-btn">
-                        <ArrowLeft size={16} /> {branding.backLabel}
-                    </Link>
+            <div className="help-center-content">
+                <div className="hc-section-heading-row">
+                    <h3>{branding.categoriesTitle} ({filteredGuides.length})</h3>
+                    <span className="hc-section-hint">Click any guide below to expand instructions and video</span>
                 </div>
-            )}
 
-            {currentGuide ? (
-                 
-                <>
-                    <div style={{ marginBottom: '24px', display: 'flex' }}>
-                        <Link to="/help-center" className="hc-back-btn">
-                            <ArrowLeft size={16} /> {branding.backToHubLabel}
-                        </Link>
-                    </div>
+                <div className="hc-accordion-list">
+                    {filteredGuides.map(guide => {
+                        const IconComponent = guide.icon;
+                        const isExpanded = expandedGuideId === guide.id;
+                        const notes = lang === 'en' ? guide.notesEn : guide.notesSi;
 
-                    <div className="hc-detail-wrapper fade-in-up">
-                        <div className="hc-detail-card">
-                        <div className="hc-detail-header">
-                            <div className="hc-card-icon big" style={{ background: `${currentGuide.color}15`, color: currentGuide.color }}>
-                                <currentGuide.icon size={28} />
+                        return (
+                            <div
+                                key={guide.id}
+                                className={`hc-accordion-card ${isExpanded ? 'expanded' : ''}`}
+                                style={{ borderLeftColor: guide.color }}
+                            >
+                                <button
+                                    type="button"
+                                    className="hc-accordion-header"
+                                    onClick={() => toggleGuide(guide.id)}
+                                    aria-expanded={isExpanded}
+                                >
+                                    <div className="hc-accordion-left">
+                                        <div
+                                            className="hc-card-icon"
+                                            style={{ background: `${guide.color}15`, color: guide.color }}
+                                        >
+                                            <IconComponent size={22} />
+                                        </div>
+                                        <div className="hc-accordion-text">
+                                            <h4>{lang === 'en' ? guide.titleEn : guide.titleSi}</h4>
+                                            <p>{lang === 'en' ? guide.descEn : guide.descSi}</p>
+                                        </div>
+                                    </div>
+
+                                    <div className="hc-accordion-right">
+                                        {guide.videoId && (
+                                            <span className="hc-video-pill">
+                                                <PlayCircle size={14} /> Video Guide
+                                            </span>
+                                        )}
+                                        <span className={`hc-accordion-chevron ${isExpanded ? 'rotated' : ''}`}>
+                                            <ChevronDown size={18} />
+                                        </span>
+                                    </div>
+                                </button>
+
+                                {isExpanded && (
+                                    <div className="hc-accordion-body">
+                                        <p className="hc-intro-text">
+                                            {lang === 'en' ? guide.introEn : guide.introSi}
+                                        </p>
+
+                                        {guide.videoId ? (
+                                            <div className="hc-video-container">
+                                                <iframe
+                                                    src={`https://www.youtube.com/embed/${guide.videoId}`}
+                                                    title={guide.titleEn}
+                                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                                    allowFullScreen
+                                                ></iframe>
+                                            </div>
+                                        ) : (
+                                            <div className="hc-no-video-alert">
+                                                <AlertTriangle size={24} />
+                                                <p>{lang === 'en' ? branding.videoAlertEn : branding.videoAlertSi}</p>
+                                            </div>
+                                        )}
+
+                                        {notes && notes.length > 0 && (
+                                            <div className="hc-info-box note">
+                                                <div className="hc-info-box-header">
+                                                    <Info size={16} />
+                                                    <h6>{branding.notesLabel}</h6>
+                                                </div>
+                                                <ul>
+                                                    {notes.map((note, idx) => (
+                                                        <li key={idx}>{note}</li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
-                            <div>
-                                { }
-                                <h1>{currentGuide.titleEn}</h1>
-                                <p className="hc-detail-desc">{lang === 'en' ? currentGuide.descEn : currentGuide.descSi}</p>
-                            </div>
-                        </div>
-
-                        <div className="hc-detail-content">
-                            <p className="hc-intro-text">{lang === 'en' ? currentGuide.introEn : currentGuide.introSi}</p>
-
-                            { }
-                            {currentGuide.videoId ? (
-                                <div className="hc-video-container">
-                                    <iframe
-                                        src={`https://www.youtube.com/embed/${currentGuide.videoId}`}
-                                        title={currentGuide.titleEn}
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                    ></iframe>
-                                </div>
-                            ) : (
-                                <div className="hc-no-video-alert">
-                                    <AlertTriangle size={28} />
-                                    <p>{lang === 'en' ? branding.videoAlertEn : branding.videoAlertSi}</p>
-                                </div>
-                            )}
-
-
-                        </div>
-                    </div>
+                        );
+                    })}
                 </div>
-                </>
-            ) : (
-                 
-                <>
-                    { }
-                    <div className="help-center-hero">
-                        <h1>{branding.title}</h1>
-                        <p>{branding.subtitle}</p>
 
-                        <div className="hc-search-bar">
-                            <Search size={18} />
-                            <input 
-                                type="text" 
-                                placeholder={branding.searchPlaceholder}
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                            />
-                        </div>
+                {filteredGuides.length === 0 && (
+                    <div className="hc-empty-state">
+                        <HelpCircle size={48} />
+                        <p>{branding.noResults}</p>
                     </div>
-
-                    { }
-                    <div className="help-center-content">
-                        <h3>{branding.categoriesTitle}</h3>
-
-                        <div className="hc-categories-grid">
-                            {filteredGuides.map(guide => {
-                                const IconComponent = guide.icon;
-                                return (
-                                    <Link 
-                                        key={guide.id} 
-                                        to={`/help-center/${guide.id}`}
-                                        className="hc-category-link-card"
-                                        style={{ borderLeft: `5px solid ${guide.color}` }}
-                                    >
-                                        <div className="hc-card-icon" style={{ background: `${guide.color}15`, color: guide.color }}>
-                                            <IconComponent size={24} />
-                                        </div>
-                                        <h4>{lang === 'en' ? guide.titleEn : guide.titleSi}</h4>
-                                        <p>{lang === 'en' ? guide.descEn : guide.descSi}</p>
-                                        <div className="hc-card-action-row">
-                                            <span>{branding.viewGuideLabel}</span>
-                                            <ArrowRight size={16} />
-                                        </div>
-                                    </Link>
-                                );
-                            })}
-                        </div>
-
-                        {filteredGuides.length === 0 && (
-                            <div className="hc-empty-state">
-                                <HelpCircle size={48} />
-                                <p>{branding.noResults}</p>
-                            </div>
-                        )}
-                    </div>
-                </>
-            )}
+                )}
+            </div>
         </div>
     );
 };

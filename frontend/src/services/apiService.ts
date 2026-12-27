@@ -4,7 +4,7 @@ const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
 
 const api = axios.create({
     baseURL: API_BASE_URL,
-    timeout: 60000, 
+    timeout: 60000,
     headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
@@ -62,7 +62,7 @@ export const cachedGet = async (url: string, options?: { ttl?: number; forceRefr
         }
     }
     const response = await api.get(url);
-    
+
     // FIFO Eviction Policy to limit memory growth
     if (apiCache.size >= MAX_CACHE_SIZE) {
         const oldestKey = apiCache.keys().next().value;
@@ -237,7 +237,7 @@ export const courseService = {
         return cachedGet(`/student/courses/${courseId}/materials`, { forceRefresh: options?.refresh });
     },
     getManageCourseData: async (courseId: string, options?: { signal?: AbortSignal; refresh?: boolean }) => {
-        const response = await api.get(`/manage-course/${courseId}`, { 
+        const response = await api.get(`/manage-course/${courseId}`, {
             signal: options?.signal,
             params: options?.refresh ? { refresh: 'true' } : undefined
         });
@@ -703,7 +703,7 @@ export const aiAnalyticsService = {
     },
     syncGoogleSheet: async (data?: { type?: 'student' | 'industry'; url?: string }) => {
         const response = await api.post('/admin/ai-analytics/sync-sheet', data || {}, {
-            timeout: 300000 
+            timeout: 300000
         });
         return response.data;
     },

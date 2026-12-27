@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Bell, Info, ChevronLeft, ChevronRight, MessageSquare, Megaphone, FileText, Download } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Bell, Calendar, ChevronLeft, ChevronRight, Info, Megaphone, MessageSquare, FileText, Download } from 'lucide-react';
 import { announcementService } from '../../services/apiService';
 import './Announcements.css';
 
@@ -17,6 +17,9 @@ interface GlobalAnn {
 export const Announcements: React.FC = () => {
     const [announcements, setAnnouncements] = useState<GlobalAnn[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
+    const [touchStartX, setTouchStartX] = useState<number | null>(null);
+    const [stageHeight, setStageHeight] = useState<number>(154);
+    const activeCardRef = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
         const fetchGlobalAnnouncements = async () => {
@@ -69,113 +72,199 @@ export const Announcements: React.FC = () => {
         fetchGlobalAnnouncements();
     }, []);
 
+    const total = announcements.length;
+
+    useEffect(() => {
+        const cardEl = activeCardRef.current;
+        if (!cardEl) return;
+
+        const updateHeight = () => {
+            const measured = cardEl.offsetHeight;
+            if (measured > 0) {
+                setStageHeight(measured + 26);
+            }
+        };
+
+        updateHeight();
+        const observer = new ResizeObserver(updateHeight);
+        observer.observe(cardEl);
+        return () => observer.disconnect();
+    }, [currentIndex, announcements]);
+
     const nextAnn = () => {
-        if (announcements.length <= 1) return;
-        setCurrentIndex((prev) => (prev + 1) % announcements.length);
+        if (total <= 1) return;
+        setCurrentIndex((prev) => (prev + 1) % total);
     };
 
     const prevAnn = () => {
-        if (announcements.length <= 1) return;
-        setCurrentIndex((prev) => (prev - 1 + announcements.length) % announcements.length);
+        if (total <= 1) return;
+        setCurrentIndex((prev) => (prev - 1 + total) % total);
     };
 
-    const activeAnn = announcements[currentIndex];
-    const rawType = activeAnn?.type || 'General';
-    const type = rawType;
-    const typeClass = rawType === 'Notice' ? 'update' : (rawType === 'Update' ? 'general' : (rawType === 'Important' ? 'important' : 'general'));
+    const getCircularOffset = (idx: number) => {
+        if (total <= 1) return 0;
+        let diff = idx - currentIndex;
+        if (total > 2) {
+            if (diff > total / 2) diff -= total;
+            if (diff < -total / 2) diff += total;
+            if (total % 2 === 0 && diff === -(total / 2)) diff = total / 2;
+        }
+        return diff;
+    };
 
-    const getIcon = (annType?: string) => {
-        if (annType === 'Important') return <Bell size={18} />;
-        if (annType === 'Notice') return <Info size={18} />;
-        if (annType === 'Update') return <MessageSquare size={18} />;
-        return <Info size={18} />;
+    const getPositionClass = (offset: number) => {
+        if (offset === 0) return 'pos-center';
+        if (offset === -1) return 'pos-left-1';
+        if (offset === 1) return 'pos-right-1';
+        if (offset === -2) return 'pos-left-2';
+        if (offset === 2) return 'pos-right-2';
+        return offset < 0 ? 'pos-hidden-left' : 'pos-hidden-right';
+    };
+
+    const getTypeClass = (annType?: string) => {
+        const key = (annType || 'General').toLowerCase();
+        if (key === 'important' || key === 'notice' || key === 'update') return key;
+        return 'general';
+    };
+
+    const getTypeIcon = (annType?: string) => {
+        const key = (annType || 'General').toLowerCase();
+        if (key === 'important') return <Bell size={15} />;
+        if (key === 'update') return <MessageSquare size={15} />;
+        if (key === 'notice') return <Info size={15} />;
+        return <Megaphone size={15} />;
+    };
+
+    const handleTouchStart = (e: React.TouchEvent) => {
+        setTouchStartX(e.touches[0].clientX);
+    };
+
+    const handleTouchEnd = (e: React.TouchEvent) => {
+        if (touchStartX === null) return;
+        const deltaX = e.changedTouches[0].clientX - touchStartX;
+        if (deltaX > 45) prevAnn();
+        else if (deltaX < -45) nextAnn();
+        setTouchStartX(null);
     };
 
     return (
-        <div className={`card announcements-card theme-${typeClass}`}>
-            <div className="glass-glow-orb"></div>
-            <div className="announcements-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                    <div className="ann-header-icon">
-                        <Megaphone size={20} />
-                    </div>
-                    <h3 className="card-title" style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: 'var(--text-dark)' }}>
-                        Latest Announcements
-                    </h3>
+        <section className="ann-wrapper" aria-label="Latest Announcements">
+            <div className="ann-section-header">
+                <div className="ann-title-group">
+                    <Megaphone size={22} className="ann-title-icon" />
+                    <h2 className="ann-section-title">Latest Announcements</h2>
                 </div>
-                {announcements.length > 1 && (
-                    <div className="header-nav-btns" style={{ display: 'flex', gap: '8px' }}>
-                        <button className="nav-btn" onClick={prevAnn}>
-                            <ChevronLeft size={16} />
-                        </button>
-                        <button className="nav-btn" onClick={nextAnn}>
-                            <ChevronRight size={16} />
-                        </button>
+
+                {total > 1 && (
+                    <div className="ann-controls">
+                        <span className="ann-counter">
+                            {currentIndex + 1} / {total}
+                        </span>
+                        <div className="ann-nav-btns">
+                            <button
+                                type="button"
+                                className="ann-nav-btn"
+                                onClick={prevAnn}
+                                aria-label="Previous announcement"
+                            >
+                                <ChevronLeft size={16} />
+                            </button>
+                            <button
+                                type="button"
+                                className="ann-nav-btn"
+                                onClick={nextAnn}
+                                aria-label="Next announcement"
+                            >
+                                <ChevronRight size={16} />
+                            </button>
+                        </div>
                     </div>
                 )}
             </div>
 
-            {activeAnn ? (
-                <div className="announcement-container">
-                    <div className={`announcement-box type-${typeClass}`}>
-                        <div className="announcement-inner">
-                            <div className="announcement-info">
-                                <div className="info-icon-badge">
-                                    {getIcon(activeAnn.type)}
-                                </div>
-                                <div className="announcement-header-text">
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                        <h4 className="announcement-item-title">
-                                            {activeAnn.title}
-                                        </h4>
-                                        <span className={`category-tag tag-${typeClass}`}>
-                                            {type}
-                                        </span>
+            {total > 0 ? (
+                <>
+                    <div
+                        className="ann-slider-stage"
+                        style={{ height: `${stageHeight}px` }}
+                        onTouchStart={handleTouchStart}
+                        onTouchEnd={handleTouchEnd}
+                    >
+                        {announcements.map((ann, idx) => {
+                            const offset = getCircularOffset(idx);
+                            const posClass = getPositionClass(offset);
+                            const typeLabel = ann.type || 'General';
+                            const typeClass = getTypeClass(ann.type);
+                            const isActive = offset === 0;
+
+                            return (
+                                <article
+                                    key={ann.id ?? idx}
+                                    ref={isActive ? activeCardRef : null}
+                                    className={`ann-slide-card ${posClass} type-${typeClass}`}
+                                    onClick={() => !isActive && setCurrentIndex(idx)}
+                                    aria-hidden={!isActive && Math.abs(offset) > 2}
+                                >
+                                    <div className="ann-card-top">
+                                        <div className="ann-card-top-left">
+                                            <div className={`ann-card-icon icon-${typeClass}`}>
+                                                {getTypeIcon(ann.type)}
+                                            </div>
+                                            <span className={`ann-badge badge-${typeClass}`}>
+                                                {typeLabel}
+                                            </span>
+                                        </div>
+                                        <div className="ann-card-date">
+                                            <Calendar size={12} />
+                                            <span>{ann.date}</span>
+                                        </div>
                                     </div>
-                                    <span className="announcement-date">{activeAnn.date}</span>
-                                </div>
-                            </div>
-                            <p className="announcement-desc">
-                                {activeAnn.desc}
-                            </p>
+    <div className="ann-card-content">
+        <h3 className="ann-card-title">{ann.title}</h3>
+        <p className="ann-card-desc">{ann.desc}</p>
+        {ann.attachment_url && (
+            <div className="ann-student-attachment-row">
+                <a
+                    href={ann.attachment_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ann-student-attachment-chip"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    <FileText size={13} className="chip-file-icon" />
+                    <span className="chip-name">{ann.attachment_name || 'Download Attached Document'}</span>
+                    {ann.attachment_size && <span className="chip-size">({ann.attachment_size})</span>}
+                    <Download size={12} className="chip-download-icon" />
+                </a>
+            </div>
+        )}
+    </div>
+                                </article >
+                            );
+                        })}
+                    </div >
 
-                            {activeAnn.attachment_url && (
-                                <div className="ann-student-attachment-row">
-                                    <a 
-                                        href={activeAnn.attachment_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="ann-student-attachment-chip"
-                                        onClick={(e) => e.stopPropagation()}
-                                    >
-                                        <FileText size={15} className="chip-file-icon" />
-                                        <span className="chip-name">{activeAnn.attachment_name || 'Download Attached Document'}</span>
-                                        {activeAnn.attachment_size && <span className="chip-size">({activeAnn.attachment_size})</span>}
-                                        <Download size={14} className="chip-download-icon" />
-                                    </a>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {announcements.length > 1 && (
-                        <div className="carousel-indicators">
-                            {announcements.map((_, idx) => (
-                                <span 
-                                    key={idx} 
-                                    className={`dot ${idx === currentIndex ? 'active' : ''}`}
-                                    onClick={() => setCurrentIndex(idx)}
-                                ></span>
-                            ))}
-                        </div>
-                    )}
-                </div>
-            ) : (
-                <div className="announcement-container" style={{ padding: '24px', border: '1.5px dashed #CBD5E1', borderRadius: '12px', textAlign: 'center', color: '#94A3B8' }}>
-                    <Info size={28} style={{ margin: '0 auto 8px', display: 'block' }} />
-                    <p style={{ margin: 0, fontSize: '14px', fontWeight: 500 }}>No active announcements published yet.</p>
-                </div>
-            )}
+    { total > 1 && (
+        <div className="ann-dots" role="tablist" aria-label="Select announcement">
+            {announcements.map((item, idx) => (
+                <button
+                    key={item.id ?? idx}
+                    type="button"
+                    className={`ann-dot ${idx === currentIndex ? 'active' : ''}`}
+                    onClick={() => setCurrentIndex(idx)}
+                    aria-label={`View announcement ${idx + 1}`}
+                    aria-selected={idx === currentIndex}
+                />
+            ))}
         </div>
+    )}
+                </>
+            ) : (
+    <div className="ann-empty-card">
+        <Info size={22} />
+        <span>No active announcements published yet.</span>
+    </div>
+)}
+        </section >
     );
 };
