@@ -1651,7 +1651,7 @@ export const ManageCourse: React.FC = () => {
 
     const loadBatchGroupRequests = async (batchObj?: { id?: number; name: string }) => {
         if (!id || !batchObj?.id) return;
-        if (!['coordinator', 'super_admin', 'admin', 'director'].includes(userRole)) return;
+        if (!['coordinator', 'secretary', 'super_admin', 'admin', 'director'].includes(userRole)) return;
         try {
             setIsLoadingGroupRequests(true);
             const res = await batchService.getGroupRequests(id, batchObj.id);
@@ -1665,7 +1665,7 @@ export const ManageCourse: React.FC = () => {
     };
 
     useEffect(() => {
-        if (selectedBatchObj?.id && hasCreatedGroups && ['coordinator', 'super_admin', 'admin', 'director'].includes(userRole)) {
+        if (selectedBatchObj?.id && hasCreatedGroups && ['coordinator', 'secretary', 'super_admin', 'admin', 'director'].includes(userRole)) {
             loadBatchGroupRequests(selectedBatchObj);
         } else {
             setGroupExchangeRequests([]);
@@ -3166,7 +3166,7 @@ export const ManageCourse: React.FC = () => {
                         )}
                         {selectedBatch && !activeSection && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer' && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-                                {['coordinator', 'super_admin', 'admin', 'director'].includes(userRole) && (
+                                {['coordinator', 'secretary', 'super_admin', 'admin', 'director'].includes(userRole) && (
                                     <button
                                         type="button"
                                         className="create-exam-btn"
@@ -3371,7 +3371,7 @@ export const ManageCourse: React.FC = () => {
 
                                     {(() => {
                                         const batchHasGroups = Boolean(batchObj.groups && batchObj.groups.length > 0);
-                                        const canManageGroups = userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director';
+                                        const canManageGroups = userRole === 'coordinator' || userRole === 'secretary' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director';
                                         const showManageGroupsPrimary = batchHasGroups && userRole !== 'lecturer';
 
                                         return (
@@ -3430,7 +3430,7 @@ export const ManageCourse: React.FC = () => {
                                                                     type="button"
                                                                     style={{
                                                                         width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
-                                                                        background: 'none', border: 'none', borderBottom: '1px solid #F1F5F9',
+                                                                        background: 'none', border: 'none', borderBottom: (userRole !== 'secretary' && userRole !== 'lecturer') ? '1px solid #F1F5F9' : 'none',
                                                                         color: 'var(--primary-color)', fontSize: '14px', fontWeight: 600, cursor: 'pointer', textAlign: 'left' as const
                                                                     }}
                                                                     onClick={(e) => {
@@ -3575,7 +3575,7 @@ export const ManageCourse: React.FC = () => {
                                     created_at: undefined as string | undefined,
                                     status: selectedBatchObj?.status || 'Active'
                                 }));
-                            const canManageGroups = ['coordinator', 'super_admin', 'admin', 'director'].includes(userRole);
+                            const canManageGroups = ['coordinator', 'secretary', 'super_admin', 'admin', 'director'].includes(userRole);
 
                             return records.map((grp, idx) => {
                                 const grpStatus = (grp.status || 'Active').toLowerCase();
@@ -3774,7 +3774,7 @@ export const ManageCourse: React.FC = () => {
                         })()}
                     </div>
 
-                    {['coordinator', 'super_admin', 'admin', 'director'].includes(userRole) && selectedBatchObj && (
+                    {['coordinator', 'secretary', 'super_admin', 'admin', 'director'].includes(userRole) && selectedBatchObj && (
                         <div style={{ position: 'fixed', bottom: '32px', right: '32px', zIndex: 100 }}>
                             <button
                                 type="button"
@@ -5486,7 +5486,7 @@ export const ManageCourse: React.FC = () => {
                                             </div>
                                         )}
 
-                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
+                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'secretary' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
                                             <div style={{
                                                 background: selectedRegistryStudentIds.length > 0 ? '#F5F3FF' : '#F8FAFC',
                                                 borderRadius: '12px',
@@ -5589,7 +5589,7 @@ export const ManageCourse: React.FC = () => {
                                             <table className="cm-table interactive-table">
                                                 <thead>
                                                     <tr>
-                                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
+                                                        {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'secretary' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
                                                             <th style={{ width: '44px', textAlign: 'center' }}>
                                                                 <button
                                                                     type="button"
@@ -5618,7 +5618,7 @@ export const ManageCourse: React.FC = () => {
                                                         const isRegistrySelected = selectedRegistryStudentIds.includes(student.id);
                                                         return (
                                                         <tr key={student.id} style={{ background: isRegistrySelected ? '#F5F3FF' : 'transparent' }}>
-                                                            {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
+                                                            {hasCreatedGroups && (userRole === 'coordinator' || userRole === 'secretary' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
                                                                 <td style={{ textAlign: 'center' }}>
                                                                     <button
                                                                         type="button"
@@ -5655,7 +5655,7 @@ export const ManageCourse: React.FC = () => {
                                                             </td>
                                                             {hasCreatedGroups && (
                                                             <td>
-                                                                {(userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') ? (
+                                                                {(userRole === 'coordinator' || userRole === 'secretary' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') ? (
                                                                     <select
                                                                         className="admin-input"
                                                                         title="Change Student Group"
@@ -5782,7 +5782,7 @@ export const ManageCourse: React.FC = () => {
                                     );
                                 });
 
-                                const canAssignGroups = ['coordinator', 'super_admin', 'admin', 'director'].includes(userRole);
+                                const canAssignGroups = ['coordinator', 'secretary', 'super_admin', 'admin', 'director'].includes(userRole);
 
                                 return (
                                     <div className="manage-section-main-card">

@@ -21,6 +21,7 @@ interface Announcement {
     course_id?: number | null;
     batch?: string | null;
     group?: string | null;
+    groups?: string[] | null;
     author_id?: number | null;
     author_role?: string | null;
     course_title?: string | null;
@@ -43,7 +44,7 @@ export const AdminAnnouncements: React.FC = () => {
     const [targetScope, setTargetScope] = useState<'global' | 'course'>('global');
     const [selectedCourseId, setSelectedCourseId] = useState<string>('');
     const [selectedBatch, setSelectedBatch] = useState<string>('');
-    const [selectedGroup, setSelectedGroup] = useState<string>('');
+    const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [fileError, setFileError] = useState<string | null>(null);
     const [isDragging, setIsDragging] = useState(false);
@@ -91,6 +92,7 @@ export const AdminAnnouncements: React.FC = () => {
                     course_id: ann.course_id,
                     batch: ann.batch,
                     group: ann.group,
+                    groups: Array.isArray(ann.groups) ? ann.groups : (ann.group ? String(ann.group).split(',').map((g: string) => g.trim()).filter(Boolean) : []),
                     author_id: ann.author_id,
                     author_role: ann.author_role,
                     course_title: cInfo?.title || (ann.course ? ann.course.title : null),
@@ -146,13 +148,15 @@ export const AdminAnnouncements: React.FC = () => {
 
         setIsSubmitting(true);
         try {
+            const targetGroups = targetScope === 'course' && selectedBatch && selectedGroups.length > 0 ? selectedGroups : null;
             await announcementService.create({
                 title: annTitle,
                 desc: annDesc,
                 type: annType,
                 course_id: targetScope === 'course' && selectedCourseId ? Number(selectedCourseId) : null,
                 batch: targetScope === 'course' && selectedBatch ? selectedBatch : null,
-                group: targetScope === 'course' && selectedBatch && selectedGroup ? selectedGroup : null,
+                group: targetGroups ? targetGroups.join(', ') : null,
+                groups: targetGroups,
                 file: selectedFile
             });
 
@@ -161,8 +165,8 @@ export const AdminAnnouncements: React.FC = () => {
                     ? (isCoordinatorOrSecretary 
                         ? 'Broadcast sent to all students enrolled across your assigned courses!' 
                         : 'Global announcement broadcasted successfully!')
-                    : (selectedGroup 
-                        ? `Notice posted for ${selectedGroup} successfully!` 
+                    : (targetGroups 
+                        ? `Notice posted for ${targetGroups.join(', ')} successfully!` 
                         : 'Course announcement published successfully!')
             );
             setShowSuccessToast(true);
@@ -175,7 +179,7 @@ export const AdminAnnouncements: React.FC = () => {
             setFileError(null);
             setSelectedCourseId('');
             setSelectedBatch('');
-            setSelectedGroup('');
+            setSelectedGroups([]);
             setTargetScope('global');
             setShowPublishForm(false);
 
@@ -320,7 +324,7 @@ export const AdminAnnouncements: React.FC = () => {
                                         onChange={(e) => {
                                             setSelectedCourseId(e.target.value);
                                             setSelectedBatch('');
-                                            setSelectedGroup('');
+                                            setSelectedGroups([]);
                                         }}
                                         required
                                     >
@@ -339,7 +343,7 @@ export const AdminAnnouncements: React.FC = () => {
                                         value={selectedBatch}
                                         onChange={(e) => {
                                             setSelectedBatch(e.target.value);
-                                            setSelectedGroup('');
+                                            setSelectedGroups([]);
                                         }}
                                     >
                                         <option value="">All Batches in this Course</option>
@@ -351,26 +355,85 @@ export const AdminAnnouncements: React.FC = () => {
                                     </select>
                                 </div>
 
-                                {selectedBatch && (
-                                    <div className="form-group">
-                                        <label>Target Group (Optional)</label>
-                                        {availableGroups.length > 0 ? (
-                                            <select
-                                                value={selectedGroup}
-                                                onChange={(e) => setSelectedGroup(e.target.value)}
-                                            >
-                                                <option value="">All Groups in this Batch</option>
-                                                {availableGroups.map(groupName => (
-                                                    <option key={groupName} value={groupName}>
-                                                        {groupName}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        ) : (
-                                            <select disabled style={{ opacity: 0.6, cursor: 'not-allowed' }}>
-                                                <option>No groups defined for this batch</option>
-                                            </select>
-                                        )}
+                                {selectedBatch && availableGroups.length > 0 && (
+                                    <div className="form-group full-width" style={{ gridColumn: '1 / -1' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                                            <label style={{ margin: 0 }}>Target Groups</label>
+                                            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary-color)' }}>
+                                                {selectedGroups.length === 0
+                                                    ? `All Groups in Batch (${availableGroups.length})`
+                                                    : `Selected: ${selectedGroups.length} of ${availableGroups.length} group(s)`}
+                                            </span>
+                                        </div>
+                                        <div style={{
+                                            display: 'flex',
+                                            flexWrap: 'wrap',
+                                            gap: '10px',
+                                            padding: '12px 14px',
+                                            background: '#F8FAFC',
+                                            border: '1px solid #E2E8F0',
+                                            borderRadius: '12px'
+                                        }}>
+                                            <label style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '8px',
+                                                padding: '7px 14px',
+                                                borderRadius: '10px',
+                                                border: selectedGroups.length === 0 ? '1.5px solid var(--primary-color)' : '1px solid #CBD5E1',
+                                                background: selectedGroups.length === 0 ? '#F5F3FF' : '#FFFFFF',
+                                                color: selectedGroups.length === 0 ? 'var(--primary-color)' : '#475569',
+                                                fontSize: '13px',
+                                                fontWeight: 700,
+                                                cursor: 'pointer',
+                                                margin: 0
+                                            }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedGroups.length === 0}
+                                                    onChange={() => setSelectedGroups([])}
+                                                    style={{ width: '16px', height: '16px', accentColor: 'var(--primary-color)', cursor: 'pointer', margin: 0 }}
+                                                />
+                                                <span>All Groups</span>
+                                            </label>
+
+                                            {availableGroups.map(groupName => {
+                                                const isChecked = selectedGroups.includes(groupName);
+                                                return (
+                                                    <label
+                                                        key={groupName}
+                                                        style={{
+                                                            display: 'inline-flex',
+                                                            alignItems: 'center',
+                                                            gap: '8px',
+                                                            padding: '7px 14px',
+                                                            borderRadius: '10px',
+                                                            border: isChecked ? '1.5px solid var(--primary-color)' : '1px solid #CBD5E1',
+                                                            background: isChecked ? '#F5F3FF' : '#FFFFFF',
+                                                            color: isChecked ? 'var(--primary-color)' : '#334155',
+                                                            fontSize: '13px',
+                                                            fontWeight: 600,
+                                                            cursor: 'pointer',
+                                                            margin: 0
+                                                        }}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isChecked}
+                                                            onChange={() => {
+                                                                setSelectedGroups(prev =>
+                                                                    prev.includes(groupName)
+                                                                        ? prev.filter(item => item !== groupName)
+                                                                        : [...prev, groupName]
+                                                                );
+                                                            }}
+                                                            style={{ width: '16px', height: '16px', accentColor: 'var(--primary-color)', cursor: 'pointer', margin: 0 }}
+                                                        />
+                                                        <span>{groupName}</span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
                                 )}
                             </div>
@@ -549,11 +612,11 @@ export const AdminAnnouncements: React.FC = () => {
                                                         <BookOpen size={12} style={{ marginRight: '4px' }} />
                                                         {ann.course_code || 'Course'} {ann.batch ? `• ${ann.batch}` : ''}
                                                     </span>
-                                                    {ann.group && (
-                                                        <span className="group-identifier-badge" title={`Notice targeted to ${ann.group}`}>
-                                                            {ann.group}
+                                                    {(ann.groups && ann.groups.length > 0 ? ann.groups : (ann.group ? String(ann.group).split(',').map(s => s.trim()).filter(Boolean) : [])).map((gBadge, idx) => (
+                                                        <span key={idx} className="group-identifier-badge" title={`Notice targeted to ${gBadge}`}>
+                                                            {gBadge}
                                                         </span>
-                                                    )}
+                                                    ))}
                                                 </div>
                                             ) : (
                                                 <span className="global-identifier-badge">

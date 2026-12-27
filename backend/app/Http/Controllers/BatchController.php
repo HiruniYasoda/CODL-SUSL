@@ -10,14 +10,14 @@ use Illuminate\Support\Facades\DB;
 
 class BatchController extends Controller
 {
-    private const ALLOWED_GROUP_MANAGER_ROLES = ['super_admin', 'admin', 'director', 'coordinator'];
+    private const ALLOWED_GROUP_MANAGER_ROLES = ['super_admin', 'admin', 'director', 'coordinator', 'secretary'];
 
     private function authorizeGroupManager(Request $request): void
     {
         $user = $request->user();
         if (!$user || !in_array($user->role, self::ALLOWED_GROUP_MANAGER_ROLES, true)) {
             abort(response()->json([
-                'message' => 'Unauthorized. Only Course Coordinators, Directors, or Administrators can manage batch groups.'
+                'message' => 'Unauthorized. Only Course Coordinators, Course Secretaries, Directors, or Administrators can manage batch groups.'
             ], 403));
         }
     }

@@ -131,10 +131,9 @@ class BatchGroupWorkflowTest extends TestCase
     {
         $student = User::factory()->create(['role' => 'student']);
         $lecturer = User::factory()->create(['role' => 'lecturer']);
-        $secretary = User::factory()->create(['role' => 'secretary']);
         [$course, $batch] = $this->createCourseWithBatch();
 
-        foreach ([$student, $lecturer, $secretary] as $actor) {
+        foreach ([$student, $lecturer] as $actor) {
             $this->actingAs($actor, 'sanctum')
                 ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/create", ['name' => 'Group X'])
                 ->assertStatus(403);
@@ -364,5 +363,56 @@ class BatchGroupWorkflowTest extends TestCase
         $listC = $this->actingAs($studentC, 'sanctum')->getJson("/api/announcements?course_id={$course->id}");
         $listC->assertStatus(200);
         $this->assertSame(['All Groups Orientation'], collect($listC->json())->pluck('title')->all());
+    }
+
+    public function test_secretary_can_manage_groups_assign_students_and_resolve_exchange_requests(): void
+    {
+        $secretary = User::factory()->create(['role' => 'secretary']);
+        $student = User::factory()->create(['role' => 'student', 'student_number' => '26CODL0099']);
+        [$course, $batch] = $this->createCourseWithBatch();
+        $course->update(['secretary_id' => $secretary->id]);
+        $course->students()->attach($student->id, ['batch' => 'Batch 01']);
+
+        // Secretary creates Group A and Group B
+        $this->actingAs($secretary, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/create", ['name' => 'Group A'])
+            ->assertStatus(201);
+        $this->actingAs($secretary, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/create", ['name' => 'Group B'])
+            ->assertStatus(201);
+
+        // Secretary assigns student to Group A
+        $this->actingAs($secretary, 'sanctum')
+            ->putJson("/api/courses/{$course->id}/students/{$student->id}/group", ['group' => 'Group A'])
+            ->assertStatus(200)
+            ->assertJsonPath('group', 'Group A');
+
+        // Student requests exchange to Group B, Secretary reviews and approves
+        $this->actingAs($student, 'sanctum')
+            ->postJson("/api/student/courses/{$course->id}/exchange-group", [
+                'target_group' => 'Group B',
+                'reason' => 'Timetable clash',
+            ])
+            ->assertStatus(200);
+
+        $req = GroupExchangeRequest::where('user_id', $student->id)->firstOrFail();
+
+        $this->actingAs($secretary, 'sanctum')
+            ->getJson("/api/courses/{$course->id}/batches/{$batch->id}/group-requests")
+            ->assertStatus(200)
+            ->assertJsonFragment(['requested_group' => 'Group B']);
+
+        $this->actingAs($secretary, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/group-requests/{$req->id}/resolve", [
+                'action' => 'approve',
+                'comment' => 'Approved by Course Secretary',
+            ])
+            ->assertStatus(200);
+
+        $this->assertDatabaseHas('user_courses', [
+            'user_id' => $student->id,
+            'course_id' => $course->id,
+            'group' => 'Group B',
+        ]);
     }
 }

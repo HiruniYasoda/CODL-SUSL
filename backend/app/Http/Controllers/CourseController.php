@@ -222,7 +222,7 @@ class CourseController extends Controller
     public function updateStudentGroup(Request $request, $id, $studentId)
     {
         $user = $request->user();
-        if (!$user || !in_array($user->role, ['super_admin', 'admin', 'director', 'coordinator'], true)) {
+        if (!$user || !in_array($user->role, ['super_admin', 'admin', 'director', 'coordinator', 'secretary'], true)) {
             return response()->json(['message' => 'Unauthorized to update student groups.'], 403);
         }
 
