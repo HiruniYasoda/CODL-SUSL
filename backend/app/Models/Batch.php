@@ -61,10 +61,16 @@ class Batch extends Model
         } else {
             $this->groupRecords()->whereNotIn('name', $cleanNames)->delete();
 
-            foreach ($cleanNames as $name) {
+            foreach ($cleanNames as $idx => $name) {
                 $this->groupRecords()->firstOrCreate(
                     ['name' => $name],
-                    ['course_id' => $this->course_id, 'status' => 'Active']
+                    [
+                        'course_id' => $this->course_id,
+                        'group_number' => 'GRP-' . str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT),
+                        'start_date' => $this->start_date,
+                        'registration_deadline' => $this->registration_deadline,
+                        'status' => 'Active',
+                    ]
                 );
             }
         }

@@ -89,10 +89,19 @@ class BatchController extends Controller
                 'subjects' => function ($query) {
                     $query->withPivot('instructor_id');
                 },
-                'instructor:id,full_name'
+                'instructor:id,full_name',
+                'groupRecords' => function ($query) {
+                    $query->orderBy('id');
+                },
             ])
             ->latest()
             ->get();
+
+        $batches->each(function ($batch) {
+            if ($batch->groupRecords->isNotEmpty()) {
+                $batch->setAttribute('groups', $batch->groupRecords->pluck('name')->values()->toArray());
+            }
+        });
 
         
         $instructorIds = [];

@@ -18,6 +18,7 @@ import {
     userService,
     courseApplicationService,
     batchService,
+    groupService,
     examService,
     examApplicationService,
     postponementRequestService,
@@ -87,14 +88,18 @@ export const ManageCourse: React.FC = () => {
 
     const queryParams = new URLSearchParams(location.search);
     const urlBatch = queryParams.get('batch') || null;
+    const urlGroup = queryParams.get('group') || null;
     const urlSection = queryParams.get('section') || null;
 
 
-    const updateNavigation = (batch: string | null, section: string | null) => {
+    const updateNavigation = (batch: string | null, section: string | null, group: string | null = selectedGroup) => {
         let url = `/admin/courses/manage/${id}`;
         const params: string[] = [];
         if (batch) {
             params.push(`batch=${encodeURIComponent(batch)}`);
+        }
+        if (batch && group) {
+            params.push(`group=${encodeURIComponent(group)}`);
         }
         if (section) {
             params.push(`section=${encodeURIComponent(section)}`);
@@ -111,7 +116,7 @@ export const ManageCourse: React.FC = () => {
     const [realStudents, setRealStudents] = useState<any[]>([]);
     const [isLoadingStudents, setIsLoadingStudents] = useState(true);
     const [realLecturers, setRealLecturers] = useState<any[]>([]);
-    const [batches, setBatches] = useState<{ id?: number, name: string, startDate: string, registrationDeadline: string, maxEnrollments: string, subtitle: string, status: string, materials?: any[], subjects?: BatchSubject[], lecturerId?: string | number, lecturerName?: string, groups?: string[] }[]>([]);
+    const [batches, setBatches] = useState<{ id?: number, name: string, startDate: string, registrationDeadline: string, maxEnrollments: string, subtitle: string, status: string, materials?: any[], subjects?: BatchSubject[], lecturerId?: string | number, lecturerName?: string, groups?: string[], groupRecords?: { id: number; course_id: number; batch_id: number; name: string; group_number?: string | null; max_students?: number | null; start_date?: string | null; registration_deadline?: string | null; created_at?: string; status?: string }[] }[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -188,6 +193,7 @@ export const ManageCourse: React.FC = () => {
                     status: b.status,
                     materials: b.materials,
                     groups: Array.isArray(b.groups) ? b.groups : [],
+                    groupRecords: Array.isArray(b.group_records) ? b.group_records : [],
                     lecturerId: b.instructor_id || undefined,
                     lecturerName: b.instructor?.full_name || '',
                     subjects: (b.subjects || []).map((s: any) => ({
@@ -476,7 +482,216 @@ export const ManageCourse: React.FC = () => {
     console.log('ManageCourse component loaded - userRole:', userRole);
 
     const [openBatchMenu, setOpenBatchMenu] = useState<string | null>(null);
+    const [openGroupMenu, setOpenGroupMenu] = useState<string | null>(null);
     const [selectedBatch, _setSelectedBatch] = useState<string | null>(urlBatch);
+    const [selectedGroup, _setSelectedGroup] = useState<string | null>(urlGroup);
+
+    const [showGroupFormModal, setShowGroupFormModal] = useState(false);
+    const [editingGroupRecord, setEditingGroupRecord] = useState<{ id?: number; name: string; group_number?: string | null; max_students?: number | null; start_date?: string | null; registration_deadline?: string | null; created_at?: string; status?: string } | null>(null);
+    const [targetBatchForGroupForm, setTargetBatchForGroupForm] = useState<{ id?: number; name: string; startDate?: string; registrationDeadline?: string; groups?: string[] } | null>(null);
+    const [isSubmittingGroupForm, setIsSubmittingGroupForm] = useState(false);
+    type GroupDraft = {
+        name: string;
+        maxStudents: string;
+        startDate: string;
+        registrationDeadline: string;
+        status: string;
+    };
+    const [groupDrafts, setGroupDrafts] = useState<GroupDraft[]>([
+        { name: '', maxStudents: '', startDate: '', registrationDeadline: '', status: 'Active' }
+    ]);
+
+    const buildDefaultGroupDraft = (
+        batchObj: { startDate?: string; registrationDeadline?: string },
+        indexNumber: number
+    ): GroupDraft => {
+        const defaultLetter = indexNumber <= 26 ? String.fromCharCode(64 + indexNumber) : String(indexNumber);
+        return {
+            name: `Group ${defaultLetter}`,
+            maxStudents: '',
+            startDate: batchObj.startDate ? batchObj.startDate.split('T')[0] : new Date().toISOString().split('T')[0],
+            registrationDeadline: batchObj.registrationDeadline ? batchObj.registrationDeadline.split('T')[0] : '',
+            status: 'Active'
+        };
+    };
+
+    const openCreateGroupModal = (batchObj: { id?: number; name: string; startDate?: string; registrationDeadline?: string; groups?: string[] }) => {
+        const nextIndex = (batchObj.groups?.length || 0) + 1;
+        setTargetBatchForGroupForm(batchObj);
+        setEditingGroupRecord(null);
+        setGroupDrafts([buildDefaultGroupDraft(batchObj, nextIndex)]);
+        setShowGroupFormModal(true);
+    };
+
+    const handleAddGroupDraft = () => {
+        if (!targetBatchForGroupForm) return;
+        const baseCount = targetBatchForGroupForm.groups?.length || 0;
+        const nextIndex = baseCount + groupDrafts.length + 1;
+        setGroupDrafts(prev => [...prev, buildDefaultGroupDraft(targetBatchForGroupForm, nextIndex)]);
+    };
+
+    const handleUpdateGroupDraft = (index: number, patch: Partial<GroupDraft>) => {
+        setGroupDrafts(prev => prev.map((draft, idx) => (idx === index ? { ...draft, ...patch } : draft)));
+    };
+
+    const handleRemoveGroupDraft = (index: number) => {
+        setGroupDrafts(prev => (prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev));
+    };
+
+    const openEditGroupModal = (
+        batchObj: { id?: number; name: string; startDate?: string; registrationDeadline?: string },
+        groupRec: { id?: number; name: string; group_number?: string | null; max_students?: number | null; start_date?: string | null; registration_deadline?: string | null; status?: string }
+    ) => {
+        setTargetBatchForGroupForm(batchObj);
+        setEditingGroupRecord(groupRec);
+        const resolvedStart = groupRec.start_date || batchObj.startDate || '';
+        const resolvedDeadline = groupRec.registration_deadline || batchObj.registrationDeadline || '';
+        setGroupDrafts([{
+            name: groupRec.name,
+            maxStudents: groupRec.max_students ? String(groupRec.max_students) : '',
+            startDate: resolvedStart ? resolvedStart.split('T')[0] : '',
+            registrationDeadline: resolvedDeadline ? resolvedDeadline.split('T')[0] : '',
+            status: groupRec.status || 'Active'
+        }]);
+        setShowGroupFormModal(true);
+    };
+
+    const handleSaveGroupForm = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!targetBatchForGroupForm?.id || isSubmittingGroupForm) return;
+
+        const cleanedDrafts = groupDrafts.map(d => ({
+            ...d,
+            name: d.name.trim()
+        }));
+
+        if (cleanedDrafts.some(d => !d.name)) {
+            toast.error('Please enter a name for every group.');
+            return;
+        }
+
+        const lowerNames = cleanedDrafts.map(d => d.name.toLowerCase());
+        if (new Set(lowerNames).size !== lowerNames.length) {
+            toast.error('Each group in this batch must have a unique name.');
+            return;
+        }
+
+        try {
+            setIsSubmittingGroupForm(true);
+
+            if (editingGroupRecord?.id) {
+                const draft = cleanedDrafts[0];
+                const payload = {
+                    name: draft.name,
+                    max_students: draft.maxStudents ? parseInt(draft.maxStudents, 10) : null,
+                    start_date: draft.startDate || null,
+                    registration_deadline: draft.status === 'Upcoming' ? (draft.registrationDeadline || null) : null,
+                    status: draft.status || 'Active'
+                };
+                const oldName = editingGroupRecord.name;
+                const updated = await groupService.update(id!, targetBatchForGroupForm.id, editingGroupRecord.id, payload);
+                setBatches(prev => prev.map(b => {
+                    if (b.id !== targetBatchForGroupForm.id) return b;
+                    const updatedRecords = (b.groupRecords || []).map(g => g.id === editingGroupRecord.id ? updated : g);
+                    const updatedNames = updatedRecords.length > 0
+                        ? updatedRecords.map(g => g.name)
+                        : (b.groups || []).map(name => name === oldName ? updated.name : name);
+                    return { ...b, groups: updatedNames, groupRecords: updatedRecords };
+                }));
+                if (oldName !== updated.name) {
+                    setEnrolledStudents(prev => prev.map(s =>
+                        s.batch?.trim().toLowerCase() === targetBatchForGroupForm.name.trim().toLowerCase() && s.group === oldName
+                            ? { ...s, group: updated.name }
+                            : s
+                    ));
+                    if (selectedGroup === oldName) {
+                        _setSelectedGroup(updated.name);
+                        updateNavigation(selectedBatch, activeSection, updated.name);
+                    }
+                }
+                toast.success(`Group "${updated.name}" updated successfully!`);
+            } else {
+                const existingNames = new Set((targetBatchForGroupForm.groups || []).map(n => n.trim().toLowerCase()));
+                const duplicateExisting = cleanedDrafts.find(d => existingNames.has(d.name.toLowerCase()));
+                if (duplicateExisting) {
+                    toast.error(`Group "${duplicateExisting.name}" already exists in ${targetBatchForGroupForm.name}.`);
+                    return;
+                }
+
+                const createdGroups: any[] = [];
+                for (const draft of cleanedDrafts) {
+                    const payload = {
+                        name: draft.name,
+                        max_students: draft.maxStudents ? parseInt(draft.maxStudents, 10) : null,
+                        start_date: draft.startDate || null,
+                        registration_deadline: draft.status === 'Upcoming' ? (draft.registrationDeadline || null) : null,
+                        status: draft.status || 'Active'
+                    };
+                    const created = await groupService.create(id!, targetBatchForGroupForm.id, payload);
+                    createdGroups.push(created);
+                    setBatches(prev => prev.map(b => {
+                        if (b.id !== targetBatchForGroupForm.id) return b;
+                        const nextRecords = [...(b.groupRecords || []), created];
+                        const nextNames = Array.from(new Set([...(b.groups || []), created.name]));
+                        return { ...b, groups: nextNames, groupRecords: nextRecords };
+                    }));
+                }
+
+                toast.success(
+                    createdGroups.length === 1
+                        ? `Group "${createdGroups[0].name}" created successfully!`
+                        : `${createdGroups.length} groups created successfully!`
+                );
+                if (!selectedBatch) {
+                    _setSelectedBatch(targetBatchForGroupForm.name);
+                    _setSelectedGroup(null);
+                    _setActiveSection(null);
+                    updateNavigation(targetBatchForGroupForm.name, null, null);
+                }
+            }
+            setShowGroupFormModal(false);
+        } catch (err: any) {
+            console.error('Failed to save group:', err);
+            toast.error(err.response?.data?.message || 'Failed to save group.');
+        } finally {
+            setIsSubmittingGroupForm(false);
+        }
+    };
+
+    const handleDeleteGroupCard = (batchObj: { id?: number; name: string }, groupRec: { id?: number; name: string }) => {
+        if (!batchObj.id || !groupRec.id) return;
+        setConfirmConfig({
+            show: true,
+            title: 'Delete Group',
+            message: `Are you sure you want to delete "${groupRec.name}"? Any students assigned to this group will become Unassigned.`,
+            action: async () => {
+                try {
+                    await groupService.delete(id!, batchObj.id!, groupRec.id!);
+                    setBatches(prev => prev.map(b => {
+                        if (b.id !== batchObj.id) return b;
+                        const nextRecords = (b.groupRecords || []).filter(g => g.id !== groupRec.id);
+                        const nextNames = (b.groups || []).filter(n => n !== groupRec.name);
+                        return { ...b, groups: nextNames, groupRecords: nextRecords };
+                    }));
+                    setEnrolledStudents(prev => prev.map(s =>
+                        s.batch?.trim().toLowerCase() === batchObj.name.trim().toLowerCase() && s.group === groupRec.name
+                            ? { ...s, group: null }
+                            : s
+                    ));
+                    if (selectedGroup === groupRec.name) {
+                        _setSelectedGroup(null);
+                        updateNavigation(selectedBatch, null, null);
+                    }
+                    toast.success(`Group "${groupRec.name}" deleted.`);
+                } catch (err: any) {
+                    console.error('Failed to delete group:', err);
+                    toast.error(err.response?.data?.message || 'Failed to delete group.');
+                } finally {
+                    setConfirmConfig(prev => ({ ...prev, show: false }));
+                }
+            }
+        });
+    };
 
     const [showBatchModal, setShowBatchModal] = useState(false);
     const [isSubmittingBatch, setIsSubmittingBatch] = useState(false);
@@ -645,28 +860,37 @@ export const ManageCourse: React.FC = () => {
 
     useEffect(() => {
         _setSelectedBatch(urlBatch);
+        _setSelectedGroup(urlGroup);
         if (urlBatch && !urlSection && userRole === 'lecturer') {
             _setActiveSection('materials');
-            updateNavigation(urlBatch, 'materials');
+            updateNavigation(urlBatch, 'materials', null);
         } else {
             _setActiveSection(urlSection as any);
         }
-    }, [urlBatch, urlSection, userRole]);
+    }, [urlBatch, urlGroup, urlSection, userRole]);
 
 
     function setSelectedBatch(batch: string | null) {
         _setSelectedBatch(batch);
+        _setSelectedGroup(null);
         if (batch && userRole === 'lecturer') {
             _setActiveSection('materials');
-            updateNavigation(batch, 'materials');
+            updateNavigation(batch, 'materials', null);
         } else {
-            updateNavigation(batch, null);
+            _setActiveSection(null);
+            updateNavigation(batch, null, null);
         }
+    }
+
+    function setSelectedGroup(group: string | null) {
+        _setSelectedGroup(group);
+        _setActiveSection(null);
+        updateNavigation(selectedBatch, null, group);
     }
 
     function setActiveSection(section: 'details' | 'exams' | 'results' | 'students' | 'materials' | 'enrollment_req' | 'approvals_req' | 'announcements' | 'waitlist' | null) {
         _setActiveSection(section);
-        updateNavigation(selectedBatch, section);
+        updateNavigation(selectedBatch, section, selectedGroup);
     }
 
 
@@ -1030,7 +1254,7 @@ export const ManageCourse: React.FC = () => {
                         studentName: req?.name || 'Applicant',
                         batchName: targetBatch.name,
                         availableGroups: targetBatch.groups,
-                        selectedGroup: req?.rawApp?.group || targetBatch.groups[0] || '',
+                        selectedGroup: req?.rawApp?.group || (selectedGroup && selectedGroup !== '__ALL__' ? selectedGroup : '') || targetBatch.groups[0] || '',
                         comment: reason || ''
                     });
                     return;
@@ -1510,10 +1734,19 @@ export const ManageCourse: React.FC = () => {
     const hasCreatedGroups = availableGroups.length > 0;
 
     useEffect(() => {
-        setSelectedGroupFilter('all');
+        if (selectedGroup && selectedGroup !== '__ALL__') {
+            setSelectedGroupFilter(selectedGroup);
+            setResultGroupFilter(selectedGroup);
+            setAnnGroup(selectedGroup);
+            setEnrollForm(prev => ({ ...prev, group: selectedGroup }));
+        } else {
+            setSelectedGroupFilter('all');
+            setResultGroupFilter('all');
+            setAnnGroup('');
+        }
         setSelectedRegistryStudentIds([]);
         setBulkRegistryTargetGroup(availableGroups[0] || '');
-    }, [selectedBatch, availableGroups.join('|')]);
+    }, [selectedBatch, selectedGroup, availableGroups.join('|')]);
 
     const handleToggleRegistrySelectAll = (filteredIds: string[]) => {
         const allSelected = filteredIds.length > 0 && filteredIds.every(stId => selectedRegistryStudentIds.includes(stId));
@@ -2439,6 +2672,8 @@ export const ManageCourse: React.FC = () => {
             } else {
                 setActiveSection(null);
             }
+        } else if (selectedGroup) {
+            setSelectedGroup(null);
         } else if (selectedBatch) {
             setSelectedBatch(null);
         } else {
@@ -2871,13 +3106,26 @@ export const ManageCourse: React.FC = () => {
                     <ChevronRight size={14} />
                     <span className={!selectedBatch ? "current" : ""} onClick={() => {
                         _setSelectedBatch(null);
+                        _setSelectedGroup(null);
                         _setActiveSection(null);
-                        updateNavigation(null, null);
+                        updateNavigation(null, null, null);
                     }}>{course.title}</span>
                     {selectedBatch && (
                         <>
                             <ChevronRight size={14} />
-                            <span className={!activeSection ? "current" : ""} onClick={() => setActiveSection(null)}>{selectedBatch}</span>
+                            <span className={!activeSection && !selectedGroup ? "current" : ""} onClick={() => {
+                                _setSelectedGroup(null);
+                                _setActiveSection(null);
+                                updateNavigation(selectedBatch, null, null);
+                            }}>{selectedBatch}</span>
+                        </>
+                    )}
+                    {selectedBatch && selectedGroup && (
+                        <>
+                            <ChevronRight size={14} />
+                            <span className={!activeSection ? "current" : ""} onClick={() => setActiveSection(null)}>
+                                {selectedGroup === '__ALL__' ? 'All Modules' : selectedGroup}
+                            </span>
                         </>
                     )}
                     {activeSection && (
@@ -2904,7 +3152,10 @@ export const ManageCourse: React.FC = () => {
                     <div>
                         <h1 className="admin-page-title">
                             {!selectedBatch && !activeSection && 'Select Batch'}
-                            {selectedBatch && !activeSection && `${selectedBatch} Management`}
+                            {selectedBatch && !activeSection && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer' && `${selectedBatch} — Groups`}
+                            {selectedBatch && !activeSection && (selectedGroup !== null || !hasCreatedGroups || userRole === 'lecturer') && (
+                                selectedGroup && selectedGroup !== '__ALL__' ? `${selectedBatch} • ${selectedGroup} Management` : `${selectedBatch} Management`
+                            )}
                             {activeSection === 'details' && 'Batch Configuration'}
                             {activeSection === 'announcements' && 'Announcements'}
                             {activeSection === 'exams' && 'Examinations'}
@@ -2914,7 +3165,8 @@ export const ManageCourse: React.FC = () => {
                         </h1>
                         <p className="admin-page-subtitle" style={{ marginBottom: '0' }}>
                             {!selectedBatch && !activeSection && `Manage batches for ${course.title}. Click manage to open batch specific modules.`}
-                            {selectedBatch && !activeSection && `Overview and management modules for ${course.title} - ${selectedBatch}.`}
+                            {selectedBatch && !activeSection && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer' && `Manage groups for ${course.title} - ${selectedBatch}. Click Manage Modules on a group or manage allocations.`}
+                            {selectedBatch && !activeSection && (selectedGroup !== null || !hasCreatedGroups || userRole === 'lecturer') && `Overview and management modules for ${course.title} - ${selectedBatch}${selectedGroup && selectedGroup !== '__ALL__' ? ` (${selectedGroup})` : ''}.`}
                             {activeSection === 'details' && 'Update basic information, timelines and academic structures.'}
                             {activeSection === 'announcements' && 'Broadcast messages, updates, and important notices to the entire batch.'}
                             {activeSection === 'exams' && 'Create, update and coordinate examinations for this course.'}
@@ -2932,6 +3184,29 @@ export const ManageCourse: React.FC = () => {
                             <button className="create-exam-btn" onClick={() => setActiveSection('waitlist')} style={{ background: 'linear-gradient(135deg, var(--primary-color) 0%, var(--primary-hover) 100%)', boxShadow: '0 4px 15px rgba(124,58,237,0.2)' }}>
                                 <List size={18} /> Waitlist
                             </button>
+                        )}
+                        {selectedBatch && !activeSection && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer' && (
+                            <>
+                                <button
+                                    type="button"
+                                    className="admin-btn-outline"
+                                    style={{ height: '42px', padding: '0 16px', borderRadius: '10px', fontSize: '13px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                                    onClick={() => setSelectedGroup('__ALL__')}
+                                >
+                                    <Layers size={16} />
+                                    <span>All Batch Modules</span>
+                                </button>
+                                {['coordinator', 'super_admin', 'admin', 'director'].includes(userRole) && selectedBatchObj && (
+                                    <button
+                                        type="button"
+                                        className="create-exam-btn"
+                                        style={{ background: 'linear-gradient(135deg, var(--primary-color) 0%, var(--primary-hover) 100%)', boxShadow: '0 4px 15px rgba(124,58,237,0.2)' }}
+                                        onClick={() => openGroupModalForBatch(selectedBatchObj)}
+                                    >
+                                        <Users size={18} /> Group Allocation & Requests
+                                    </button>
+                                )}
+                            </>
                         )}
 
                         {activeSection === 'details' && (
@@ -3062,142 +3337,196 @@ export const ManageCourse: React.FC = () => {
                                                 <span style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>COMMENCED DATE</span>
                                                 <span style={{ fontSize: '14px', fontWeight: 700, color: '#1E293B' }}>{new Date(batchObj.startDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })}</span>
                                             </div>
+                                            {batchObj.groups && batchObj.groups.length > 0 && (
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>GROUPS</span>
+                                                    <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary-color)', background: '#F5F3FF', padding: '2px 10px', borderRadius: '10px', border: '1px solid #DDD6FE' }}>
+                                                        {batchObj.groups.length} {batchObj.groups.length === 1 ? 'Group' : 'Groups'}
+                                                    </span>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
 
-                                    <div style={{ marginTop: '28px', display: 'flex', gap: '8px' }}>
-                                        <button
-                                            className="admin-btn-primary"
-                                            style={{
-                                                flex: 1, height: '48px', borderRadius: '12px',
-                                                fontSize: '14px', fontWeight: 700,
-                                                background: 'linear-gradient(to right, var(--primary-color), var(--primary-hover))',
-                                                border: 'none', color: '#FFFFFF', cursor: 'pointer',
-                                                boxShadow: '0 4px 12px rgba(124, 58, 237, 0.2)',
-                                                display: 'flex', alignItems: 'center', justifyContent: 'center'
-                                            }}
-                                            onClick={() => setSelectedBatch(batch)}
-                                        >
-                                            Manage Modules
-                                        </button>
-                                        {(userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
-                                            <button
-                                                type="button"
-                                                className="hover-lift"
-                                                title="Manage Groups within this batch"
-                                                style={{
-                                                    height: '48px', padding: '0 14px', borderRadius: '12px',
-                                                    background: '#F8FAFC', border: '1px solid #E2E8F0',
-                                                    color: '#334155', fontSize: '13px', fontWeight: 700,
-                                                    cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px',
-                                                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)', whiteSpace: 'nowrap'
-                                                }}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    openGroupModalForBatch(batchObj);
-                                                }}
-                                            >
-                                                <Users size={16} color="var(--primary-color)" />
-                                                <span>Groups {batchObj.groups && batchObj.groups.length > 0 ? `(${batchObj.groups.length})` : ''}</span>
-                                            </button>
-                                        )}
-                                        {userRole !== 'secretary' && userRole !== 'lecturer' && (
-                                            <div style={{ position: 'relative' }}>
+                                    {(() => {
+                                        const batchHasGroups = Boolean(batchObj.groups && batchObj.groups.length > 0);
+                                        const canManageGroups = userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director';
+                                        const showManageGroupsPrimary = batchHasGroups && userRole !== 'lecturer';
+
+                                        return (
+                                            <div style={{ marginTop: '28px', display: 'flex', gap: '8px' }}>
                                                 <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setOpenBatchMenu(openBatchMenu === batch ? null : batch);
-                                                    }}
+                                                    className="admin-btn-primary"
                                                     style={{
-                                                        width: '48px', height: '48px', borderRadius: '12px',
-                                                        background: '#F8FAFC', border: '1px solid #E2E8F0',
-                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                        color: '#64748B', cursor: 'pointer', transition: 'all 0.2s ease'
+                                                        flex: 1, height: '48px', borderRadius: '12px',
+                                                        fontSize: '14px', fontWeight: 700,
+                                                        background: 'linear-gradient(to right, var(--primary-color), var(--primary-hover))',
+                                                        border: 'none', color: '#FFFFFF', cursor: 'pointer',
+                                                        boxShadow: '0 4px 12px rgba(124, 58, 237, 0.2)',
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                                                        whiteSpace: 'nowrap'
                                                     }}
-                                                    className="hover-bg-slate"
+                                                    onClick={() => setSelectedBatch(batch)}
                                                 >
-                                                    <MoreVertical size={20} />
+                                                    {showManageGroupsPrimary ? (
+                                                        <>
+                                                            <Users size={16} />
+                                                            <span>Manage Groups</span>
+                                                        </>
+                                                    ) : (
+                                                        <span>Manage Modules</span>
+                                                    )}
                                                 </button>
 
-                                                {openBatchMenu === batch && (
-                                                    <div style={{
-                                                        position: 'absolute', top: '100%', right: '0', marginTop: '8px',
-                                                        background: '#FFFFFF', borderRadius: '12px',
-                                                        boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)',
-                                                        border: '1px solid #E2E8F0', width: '160px', zIndex: 10, overflow: 'hidden'
-                                                    }}>
-                                                        {(userRole === 'coordinator' || userRole === 'super_admin' || userRole === 'admin' || userRole === 'director') && (
-                                                            <button
-                                                                style={{
-                                                                    width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
-                                                                    background: 'none', border: 'none', borderBottom: '1px solid #F1F5F9',
-                                                                    color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
-                                                                }}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    setOpenBatchMenu(null);
-                                                                    openGroupModalForBatch(batchObj);
-                                                                }}
-                                                                className="hover-bg-slate"
-                                                            >
-                                                                <Users size={16} /> Manage Groups
-                                                            </button>
-                                                        )}
-                                                        <button
-                                                            style={{
-                                                                width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
-                                                                background: 'none', border: 'none', borderBottom: '1px solid #F1F5F9',
-                                                                color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
-                                                            }}
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                setOpenBatchMenu(null);
-                                                                _setSelectedBatch(batch);
-                                                                _setActiveSection('details');
-                                                                updateNavigation(batch, 'details');
-                                                            }}
-                                                            className="hover-bg-slate"
-                                                        >
-                                                            <Edit2 size={16} /> Edit
-                                                        </button>
-                                                        <button
-                                                            style={{
-                                                                width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
-                                                                background: 'none', border: 'none',
-                                                                color: '#EF4444', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
-                                                            }}
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                setOpenBatchMenu(null);
-                                                                setConfirmConfig({
-                                                                    show: true,
-                                                                    title: 'Delete Batch',
-                                                                    message: 'Are you sure you want to delete this batch? All associated data will be removed.',
-                                                                    action: async () => {
-                                                                        try {
-                                                                            if (batchObj.id) {
-                                                                                await batchService.delete(id!, batchObj.id);
-                                                                            }
-                                                                            setBatches(batches.filter(b => b.id !== batchObj.id));
-                                                                            toast.success('Batch deleted successfully.');
-                                                                        } catch (err: any) {
-                                                                            console.error('Failed to delete batch:', err);
-                                                                            toast.error(err.response?.data?.message || 'Failed to delete batch.');
-                                                                        } finally {
-                                                                            setConfirmConfig(prev => ({ ...prev, show: false }));
+                                                <div style={{ position: 'relative' }}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            setOpenBatchMenu(openBatchMenu === batch ? null : batch);
+                                                        }}
+                                                        style={{
+                                                            width: '48px', height: '48px', borderRadius: '12px',
+                                                            background: '#F8FAFC', border: '1px solid #E2E8F0',
+                                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                            color: '#64748B', cursor: 'pointer', transition: 'all 0.2s ease'
+                                                        }}
+                                                        className="hover-bg-slate"
+                                                        title="Batch options"
+                                                    >
+                                                        <MoreVertical size={20} />
+                                                    </button>
+
+                                                    {openBatchMenu === batch && (
+                                                        <div style={{
+                                                            position: 'absolute', top: '100%', right: '0', marginTop: '8px',
+                                                            background: '#FFFFFF', borderRadius: '12px',
+                                                            boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)',
+                                                            border: '1px solid #E2E8F0', width: '190px', zIndex: 20, overflow: 'hidden'
+                                                        }}>
+                                                            {!batchHasGroups && canManageGroups && (
+                                                                <button
+                                                                    type="button"
+                                                                    style={{
+                                                                        width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                        background: 'none', border: 'none', borderBottom: '1px solid #F1F5F9',
+                                                                        color: 'var(--primary-color)', fontSize: '14px', fontWeight: 600, cursor: 'pointer', textAlign: 'left' as const
+                                                                    }}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setOpenBatchMenu(null);
+                                                                        openCreateGroupModal(batchObj);
+                                                                    }}
+                                                                    className="hover-bg-slate"
+                                                                >
+                                                                    <Plus size={16} /> Create Groups
+                                                                </button>
+                                                            )}
+                                                            {(batchHasGroups || (!canManageGroups && (userRole === 'secretary' || userRole === 'lecturer'))) && (
+                                                                <button
+                                                                    type="button"
+                                                                    style={{
+                                                                        width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                        background: 'none', border: 'none', borderBottom: (batchHasGroups && canManageGroups) || (userRole !== 'secretary' && userRole !== 'lecturer') ? '1px solid #F1F5F9' : 'none',
+                                                                        color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                    }}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setOpenBatchMenu(null);
+                                                                        if (userRole === 'lecturer' || !batchHasGroups) {
+                                                                            setSelectedBatch(batch);
+                                                                        } else {
+                                                                            _setSelectedBatch(batch);
+                                                                            _setSelectedGroup('__ALL__');
+                                                                            _setActiveSection(null);
+                                                                            updateNavigation(batch, null, '__ALL__');
                                                                         }
-                                                                    }
-                                                                });
-                                                            }}
-                                                            className="hover-bg-red"
-                                                        >
-                                                            <Trash2 size={16} /> Delete
-                                                        </button>
-                                                    </div>
-                                                )}
+                                                                    }}
+                                                                    className="hover-bg-slate"
+                                                                >
+                                                                    <Layers size={16} /> Manage Modules
+                                                                </button>
+                                                            )}
+                                                            {batchHasGroups && canManageGroups && (
+                                                                <button
+                                                                    type="button"
+                                                                    style={{
+                                                                        width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                        background: 'none', border: 'none', borderBottom: '1px solid #F1F5F9',
+                                                                        color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                    }}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setOpenBatchMenu(null);
+                                                                        openGroupModalForBatch(batchObj);
+                                                                    }}
+                                                                    className="hover-bg-slate"
+                                                                >
+                                                                    <Users size={16} /> Allocate Students
+                                                                </button>
+                                                            )}
+                                                            {userRole !== 'secretary' && userRole !== 'lecturer' && (
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        style={{
+                                                                            width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                            background: 'none', border: 'none', borderBottom: '1px solid #F1F5F9',
+                                                                            color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                        }}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setOpenBatchMenu(null);
+                                                                            _setSelectedBatch(batch);
+                                                                            _setActiveSection('details');
+                                                                            updateNavigation(batch, 'details', null);
+                                                                        }}
+                                                                        className="hover-bg-slate"
+                                                                    >
+                                                                        <Edit2 size={16} /> Edit
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        style={{
+                                                                            width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                            background: 'none', border: 'none',
+                                                                            color: '#EF4444', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                        }}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setOpenBatchMenu(null);
+                                                                            setConfirmConfig({
+                                                                                show: true,
+                                                                                title: 'Delete Batch',
+                                                                                message: 'Are you sure you want to delete this batch? All associated data will be removed.',
+                                                                                action: async () => {
+                                                                                    try {
+                                                                                        if (batchObj.id) {
+                                                                                            await batchService.delete(id!, batchObj.id);
+                                                                                        }
+                                                                                        setBatches(batches.filter(b => b.id !== batchObj.id));
+                                                                                        toast.success('Batch deleted successfully.');
+                                                                                    } catch (err: any) {
+                                                                                        console.error('Failed to delete batch:', err);
+                                                                                        toast.error(err.response?.data?.message || 'Failed to delete batch.');
+                                                                                    } finally {
+                                                                                        setConfirmConfig(prev => ({ ...prev, show: false }));
+                                                                                    }
+                                                                                }
+                                                                            });
+                                                                        }}
+                                                                        className="hover-bg-red"
+                                                                    >
+                                                                        <Trash2 size={16} /> Delete
+                                                                    </button>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
                                             </div>
-                                        )}
-                                    </div>
+                                        );
+                                    })()}
                                 </div>
                             );
                         })}
@@ -3225,7 +3554,265 @@ export const ManageCourse: React.FC = () => {
                 </div>
             )}
 
-            {selectedBatch && activeSection === null && (
+            {selectedBatch && activeSection === null && !selectedGroup && hasCreatedGroups && userRole !== 'lecturer' && (
+                <div style={{ padding: '0 4px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '24px' }}>
+                        {(() => {
+                            const records = (selectedBatchObj?.groupRecords && selectedBatchObj.groupRecords.length > 0)
+                                ? selectedBatchObj.groupRecords
+                                : availableGroups.map((gName, idx) => ({
+                                    id: idx + 1,
+                                    course_id: Number(id),
+                                    batch_id: selectedBatchObj?.id || 0,
+                                    name: gName,
+                                    group_number: `GRP-${String(idx + 1).padStart(2, '0')}`,
+                                    max_students: null as number | null,
+                                    start_date: selectedBatchObj?.startDate || null,
+                                    registration_deadline: selectedBatchObj?.registrationDeadline || null,
+                                    created_at: undefined as string | undefined,
+                                    status: selectedBatchObj?.status || 'Active'
+                                }));
+                            const canManageGroups = ['coordinator', 'super_admin', 'admin', 'director'].includes(userRole);
+
+                            return records.map((grp, idx) => {
+                                const grpStatus = (grp.status || 'Active').toLowerCase();
+                                const badge = (grpStatus === 'upcoming' || grpStatus === 'scheduled')
+                                    ? { label: 'Upcoming', color: '#F59E0B', bg: '#FFFBEB' }
+                                    : (grpStatus === 'active' || grpStatus === 'ongoing')
+                                        ? { label: 'Active', color: '#10B981', bg: '#ECFDF5' }
+                                        : { label: 'Close', color: '#EF4444', bg: '#FEE2E2' };
+
+                                const groupStudentsCount = enrolledStudents.filter(s =>
+                                    s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase() && s.group === grp.name
+                                ).length;
+                                const groupNumberLabel = grp.group_number || `GRP-${String(idx + 1).padStart(2, '0')}`;
+                                const effectiveStartDate = grp.start_date || selectedBatchObj?.startDate || grp.created_at;
+                                const effectiveRegDeadline = grp.registration_deadline || selectedBatchObj?.registrationDeadline;
+                                const canEditGroupRecord = Boolean(selectedBatchObj?.groupRecords && selectedBatchObj.groupRecords.length > 0 && grp.id);
+
+                                return (
+                                    <div key={grp.id || grp.name} style={{
+                                        background: '#FFFFFF',
+                                        borderRadius: '24px',
+                                        padding: '28px',
+                                        border: '1px solid #E2E8F0',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        minHeight: '340px',
+                                        boxShadow: '0 1px 3px rgba(0,0,0,0.02), 0 10px 25px -10px rgba(0,0,0,0.05)',
+                                        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                                        position: 'relative'
+                                    }} className="premium-batch-square-card">
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
+                                            <div style={{
+                                                width: '50px', height: '50px',
+                                                background: 'linear-gradient(135deg, #F5F3FF 0%, var(--primary-light) 100%)',
+                                                color: 'var(--primary-color)', borderRadius: '14px',
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                boxShadow: '0 4px 10px rgba(124, 58, 237, 0.1)'
+                                            }}>
+                                                <Users size={24} />
+                                            </div>
+                                            <div style={{
+                                                background: badge.bg, color: badge.color,
+                                                padding: '6px 12px', borderRadius: '20px',
+                                                fontSize: '10px', fontWeight: 800,
+                                                textTransform: 'uppercase', letterSpacing: '0.05em',
+                                                border: `1px solid ${badge.color}20`
+                                            }}>{badge.label}</div>
+                                        </div>
+
+                                        <div style={{ flex: 1 }}>
+                                            <div style={{
+                                                fontSize: '11px', fontWeight: 800,
+                                                padding: '4px 10px', borderRadius: '6px',
+                                                background: '#F1F5F9', color: '#64748B',
+                                                textTransform: 'uppercase', display: 'inline-block',
+                                                marginBottom: '12px', letterSpacing: '0.05em'
+                                            }}>{groupNumberLabel} • {selectedBatch}</div>
+                                            <h4 style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A', margin: '0 0 24px 0', lineHeight: 1.3 }}>{grp.name}</h4>
+
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>GROUP NUMBER</span>
+                                                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#1E293B' }}>{groupNumberLabel}</span>
+                                                </div>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>ENROLLED STUDENTS</span>
+                                                    <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--primary-color)' }}>
+                                                        {grp.max_students ? `${groupStudentsCount} / ${grp.max_students}` : `${groupStudentsCount} / No limit`}
+                                                    </span>
+                                                </div>
+                                                {badge.label === 'Upcoming' && (
+                                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                        <span style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>REG. DEADLINE</span>
+                                                        <span style={{ fontSize: '14px', fontWeight: 700, color: '#1E293B' }}>
+                                                            {effectiveRegDeadline
+                                                                ? new Date(effectiveRegDeadline).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+                                                                : 'N/A'}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>COMMENCED DATE</span>
+                                                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#1E293B' }}>
+                                                        {effectiveStartDate
+                                                            ? new Date(effectiveStartDate).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
+                                                            : 'N/A'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div style={{ marginTop: '28px', display: 'flex', gap: '8px' }}>
+                                            <button
+                                                type="button"
+                                                className="admin-btn-primary"
+                                                style={{
+                                                    flex: 1, height: '48px', borderRadius: '12px',
+                                                    fontSize: '14px', fontWeight: 700,
+                                                    background: 'linear-gradient(to right, var(--primary-color), var(--primary-hover))',
+                                                    border: 'none', color: '#FFFFFF', cursor: 'pointer',
+                                                    boxShadow: '0 4px 12px rgba(124, 58, 237, 0.2)',
+                                                    display: 'flex', alignItems: 'center', justifyContent: 'center'
+                                                }}
+                                                onClick={() => setSelectedGroup(grp.name)}
+                                            >
+                                                Manage Modules
+                                            </button>
+
+                                            <div style={{ position: 'relative' }}>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        setOpenGroupMenu(openGroupMenu === grp.name ? null : grp.name);
+                                                    }}
+                                                    style={{
+                                                        width: '48px', height: '48px', borderRadius: '12px',
+                                                        background: '#F8FAFC', border: '1px solid #E2E8F0',
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                        color: '#64748B', cursor: 'pointer', transition: 'all 0.2s ease'
+                                                    }}
+                                                    className="hover-bg-slate"
+                                                    title="Group options"
+                                                >
+                                                    <MoreVertical size={20} />
+                                                </button>
+
+                                                {openGroupMenu === grp.name && (
+                                                    <div style={{
+                                                        position: 'absolute', top: '100%', right: '0', marginTop: '8px',
+                                                        background: '#FFFFFF', borderRadius: '12px',
+                                                        boxShadow: '0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1)',
+                                                        border: '1px solid #E2E8F0', width: '190px', zIndex: 20, overflow: 'hidden'
+                                                    }}>
+                                                        {!canManageGroups && (
+                                                            <button
+                                                                type="button"
+                                                                style={{
+                                                                    width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                    background: 'none', border: 'none',
+                                                                    color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                }}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setOpenGroupMenu(null);
+                                                                    setSelectedGroup(grp.name);
+                                                                }}
+                                                                className="hover-bg-slate"
+                                                            >
+                                                                <Layers size={16} /> Manage Modules
+                                                            </button>
+                                                        )}
+                                                        {canManageGroups && canEditGroupRecord && selectedBatchObj && (
+                                                            <button
+                                                                type="button"
+                                                                style={{
+                                                                    width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                    background: 'none', border: 'none', borderBottom: '1px solid #F1F5F9',
+                                                                    color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                }}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setOpenGroupMenu(null);
+                                                                    openEditGroupModal(selectedBatchObj, grp);
+                                                                }}
+                                                                className="hover-bg-slate"
+                                                            >
+                                                                <Edit2 size={16} /> Edit
+                                                            </button>
+                                                        )}
+                                                        {canManageGroups && selectedBatchObj && (
+                                                            <button
+                                                                type="button"
+                                                                style={{
+                                                                    width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                    background: 'none', border: 'none', borderBottom: canEditGroupRecord ? '1px solid #F1F5F9' : 'none',
+                                                                    color: '#475569', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                }}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setOpenGroupMenu(null);
+                                                                    openGroupModalForBatch(selectedBatchObj);
+                                                                }}
+                                                                className="hover-bg-slate"
+                                                            >
+                                                                <Users size={16} /> Allocate Students
+                                                            </button>
+                                                        )}
+                                                        {canManageGroups && canEditGroupRecord && selectedBatchObj && (
+                                                            <button
+                                                                type="button"
+                                                                style={{
+                                                                    width: '100%', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '8px',
+                                                                    background: 'none', border: 'none',
+                                                                    color: '#EF4444', fontSize: '14px', fontWeight: 500, cursor: 'pointer', textAlign: 'left' as const
+                                                                }}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setOpenGroupMenu(null);
+                                                                    handleDeleteGroupCard(selectedBatchObj, grp);
+                                                                }}
+                                                                className="hover-bg-red"
+                                                            >
+                                                                <Trash2 size={16} /> Delete
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            });
+                        })()}
+                    </div>
+
+                    {['coordinator', 'super_admin', 'admin', 'director'].includes(userRole) && selectedBatchObj && (
+                        <div style={{ position: 'fixed', bottom: '32px', right: '32px', zIndex: 100 }}>
+                            <button
+                                type="button"
+                                onClick={() => openCreateGroupModal(selectedBatchObj)}
+                                style={{
+                                    background: 'linear-gradient(135deg, var(--primary-color) 0%, var(--primary-hover) 100%)',
+                                    color: '#FFF', border: 'none', padding: '16px 24px',
+                                    borderRadius: '30px', display: 'flex', alignItems: 'center', gap: '8px',
+                                    fontWeight: 600, fontSize: '15px',
+                                    boxShadow: '0 4px 20px rgba(124,58,237,0.4)',
+                                    cursor: 'pointer', transition: 'all 0.3s ease',
+                                }}
+                                onMouseOver={(e) => e.currentTarget.style.transform = 'translateY(-2px)'}
+                                onMouseOut={(e) => e.currentTarget.style.transform = 'translateY(0)'}
+                            >
+                                <Plus size={20} /> Add New Group
+                            </button>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {selectedBatch && activeSection === null && (selectedGroup !== null || !hasCreatedGroups || userRole === 'lecturer') && (
                 <div className="management-nav-container">
                     { }
                     <div className="nav-button-card" onClick={() => setActiveSection('enrollment_req')}>
@@ -3495,7 +4082,10 @@ export const ManageCourse: React.FC = () => {
                                     </div>
                                     <div style={{ padding: '20px 0' }}>
                                         {(() => {
-                                            const displayedAnnouncements = announcementsList.filter(ann => !selectedBatch || !ann.batch || ann.batch.toString().trim().toLowerCase() === selectedBatch.toString().trim().toLowerCase());
+                                            const displayedAnnouncements = announcementsList.filter(ann =>
+                                                (!selectedBatch || !ann.batch || ann.batch.toString().trim().toLowerCase() === selectedBatch.toString().trim().toLowerCase()) &&
+                                                (!selectedGroup || selectedGroup === '__ALL__' || !ann.group || ann.group === selectedGroup)
+                                            );
                                             return displayedAnnouncements.length === 0 ? (
                                                 <div style={{ textAlign: 'center', color: '#64748B' }}>
                                                     No recent announcements sent to this batch.
@@ -6444,6 +7034,168 @@ export const ManageCourse: React.FC = () => {
                                 </div>
                             </form>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {showGroupFormModal && targetBatchForGroupForm && (
+                <div className="cm-modal-overlay" style={{ zIndex: 1050 }} onClick={() => !isSubmittingGroupForm && setShowGroupFormModal(false)}>
+                    <div className="cm-modal" style={{ maxWidth: '520px' }} onClick={e => e.stopPropagation()}>
+                        <div className="cm-modal-header">
+                            <div>
+                                <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
+                                    {editingGroupRecord ? 'Edit Batch Group' : `Create Group in ${targetBatchForGroupForm.name}`}
+                                </h2>
+                                <p style={{ color: '#64748B', fontSize: '14px', marginTop: '2px' }}>
+                                    {editingGroupRecord
+                                        ? 'Update group name, capacity, dates, or status.'
+                                        : 'Configure details for one or more groups in this batch.'}
+                                </p>
+                            </div>
+                            <button className="cm-modal-close" type="button" onClick={() => !isSubmittingGroupForm && setShowGroupFormModal(false)}><X size={20} /></button>
+                        </div>
+                        <form onSubmit={handleSaveGroupForm}>
+                            <div className="cm-modal-body" style={{ padding: '24px', maxHeight: '68vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                                {groupDrafts.map((draft, idx) => (
+                                    <div
+                                        key={idx}
+                                        style={{
+                                            background: !editingGroupRecord && groupDrafts.length > 1 ? '#F8FAFC' : 'transparent',
+                                            border: !editingGroupRecord && groupDrafts.length > 1 ? '1px solid #E2E8F0' : 'none',
+                                            borderRadius: !editingGroupRecord && groupDrafts.length > 1 ? '16px' : '0px',
+                                            padding: !editingGroupRecord && groupDrafts.length > 1 ? '18px' : '0px'
+                                        }}
+                                    >
+                                        {!editingGroupRecord && groupDrafts.length > 1 && (
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                                                <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                                    New Group #{idx + 1}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleRemoveGroupDraft(idx)}
+                                                    style={{
+                                                        background: '#FFFFFF', border: '1px solid #E2E8F0', color: '#EF4444',
+                                                        borderRadius: '8px', width: '28px', height: '28px',
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer'
+                                                    }}
+                                                    title="Remove group"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr' }}>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">Group Name</label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    autoFocus={idx === 0}
+                                                    placeholder="e.g. Group A"
+                                                    className="admin-input"
+                                                    value={draft.name}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { name: e.target.value })}
+                                                />
+                                            </div>
+                                        </div>
+
+                                        <div className="cm-form-grid" style={{ gridTemplateColumns: draft.status === 'Upcoming' ? '1fr 1fr' : '1fr', marginTop: '16px' }}>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">Commencement Date</label>
+                                                <input
+                                                    type="date"
+                                                    className="admin-input"
+                                                    value={draft.startDate}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { startDate: e.target.value })}
+                                                />
+                                            </div>
+                                            {draft.status === 'Upcoming' && (
+                                                <div className="cm-form-group">
+                                                    <label className="metric-label">Registration Deadline</label>
+                                                    <input
+                                                        type="date"
+                                                        className="admin-input"
+                                                        value={draft.registrationDeadline}
+                                                        onChange={(e) => handleUpdateGroupDraft(idx, { registrationDeadline: e.target.value })}
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="cm-form-grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: '16px' }}>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">Max Enrollments</label>
+                                                <input
+                                                    type="number"
+                                                    min={1}
+                                                    placeholder="No limit"
+                                                    className="admin-input"
+                                                    value={draft.maxStudents}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { maxStudents: e.target.value })}
+                                                />
+                                            </div>
+                                            <div className="cm-form-group">
+                                                <label className="metric-label">{editingGroupRecord ? 'Status' : 'Initial Status'}</label>
+                                                <select
+                                                    className="admin-input"
+                                                    value={draft.status}
+                                                    onChange={(e) => handleUpdateGroupDraft(idx, { status: e.target.value })}
+                                                >
+                                                    <option value="Active">Active</option>
+                                                    <option value="Upcoming">Upcoming</option>
+                                                    <option value="Close">Close</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+
+                                {!editingGroupRecord && (
+                                    <button
+                                        type="button"
+                                        onClick={handleAddGroupDraft}
+                                        disabled={isSubmittingGroupForm}
+                                        style={{
+                                            width: '100%',
+                                            padding: '12px 16px',
+                                            borderRadius: '12px',
+                                            border: '1.5px dashed #CBD5E1',
+                                            background: '#F8FAFC',
+                                            color: 'var(--primary-color)',
+                                            fontSize: '14px',
+                                            fontWeight: 700,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            gap: '8px',
+                                            cursor: 'pointer'
+                                        }}
+                                        className="hover-bg-slate"
+                                    >
+                                        <Plus size={18} /> Add Another Group
+                                    </button>
+                                )}
+                            </div>
+                            <div className="cm-modal-footer" style={{ borderTop: 'none', paddingTop: 0, paddingBottom: '24px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                                <button type="button" className="admin-btn-outline" onClick={() => setShowGroupFormModal(false)} disabled={isSubmittingGroupForm}>Cancel</button>
+                                <button
+                                    type="submit"
+                                    className="admin-btn-primary"
+                                    style={{ background: 'var(--primary-color)' }}
+                                    disabled={isSubmittingGroupForm}
+                                >
+                                    {isSubmittingGroupForm
+                                        ? 'Saving...'
+                                        : editingGroupRecord
+                                            ? 'Save Group'
+                                            : groupDrafts.length > 1
+                                                ? `Create ${groupDrafts.length} Groups`
+                                                : 'Create Group'}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

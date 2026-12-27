@@ -13,7 +13,10 @@ class Group extends Model
         'course_id',
         'batch_id',
         'name',
+        'group_number',
         'max_students',
+        'start_date',
+        'registration_deadline',
         'status',
     ];
 

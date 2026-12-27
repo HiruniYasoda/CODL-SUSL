@@ -77,16 +77,27 @@ class GroupController extends Controller
                 'max:100',
                 Rule::unique('groups')->where(fn ($q) => $q->where('batch_id', $batch->id)),
             ],
+            'group_number' => 'nullable|string|max:50',
             'max_students' => 'nullable|integer|min:1',
+            'start_date' => 'nullable|date',
+            'registration_deadline' => 'nullable|date',
             'status' => 'nullable|string|in:Active,Upcoming,Close',
         ]);
 
-        $group = DB::transaction(function () use ($courseId, $batch, $validated) {
+        $nextGroupNumber = 'GRP-' . str_pad((string) ($batch->groupRecords()->count() + 1), 2, '0', STR_PAD_LEFT);
+        $groupNumber = isset($validated['group_number']) && trim($validated['group_number']) !== ''
+            ? trim($validated['group_number'])
+            : $nextGroupNumber;
+
+        $group = DB::transaction(function () use ($courseId, $batch, $validated, $groupNumber) {
             $group = Group::create([
                 'course_id' => (int) $courseId,
                 'batch_id' => $batch->id,
                 'name' => trim($validated['name']),
+                'group_number' => $groupNumber,
                 'max_students' => $validated['max_students'] ?? null,
+                'start_date' => $validated['start_date'] ?? $batch->start_date,
+                'registration_deadline' => $validated['registration_deadline'] ?? $batch->registration_deadline,
                 'status' => $validated['status'] ?? 'Active',
             ]);
 
@@ -130,7 +141,10 @@ class GroupController extends Controller
                     ->where(fn ($q) => $q->where('batch_id', $batch->id))
                     ->ignore($group->id),
             ],
+            'group_number' => 'nullable|string|max:50',
             'max_students' => 'nullable|integer|min:1',
+            'start_date' => 'nullable|date',
+            'registration_deadline' => 'nullable|date',
             'status' => 'nullable|string|in:Active,Upcoming,Close',
         ]);
 
@@ -140,7 +154,12 @@ class GroupController extends Controller
         DB::transaction(function () use ($courseId, $batch, $group, $validated, $oldName, $newName) {
             $group->update([
                 'name' => $newName,
-                'max_students' => $validated['max_students'] ?? $group->max_students,
+                'group_number' => array_key_exists('group_number', $validated)
+                    ? ($validated['group_number'] !== null && trim($validated['group_number']) !== '' ? trim($validated['group_number']) : null)
+                    : $group->group_number,
+                'max_students' => array_key_exists('max_students', $validated) ? $validated['max_students'] : $group->max_students,
+                'start_date' => array_key_exists('start_date', $validated) ? $validated['start_date'] : $group->start_date,
+                'registration_deadline' => array_key_exists('registration_deadline', $validated) ? $validated['registration_deadline'] : $group->registration_deadline,
                 'status' => $validated['status'] ?? $group->status,
             ]);
 

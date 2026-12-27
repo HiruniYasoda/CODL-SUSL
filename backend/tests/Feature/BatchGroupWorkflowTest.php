@@ -45,14 +45,24 @@ class BatchGroupWorkflowTest extends TestCase
         $student = User::factory()->create(['role' => 'student', 'student_number' => '26CODL0001']);
         [$course, $batch] = $this->createCourseWithBatch();
 
-        // Create Group A in `groups` table
+        // Create Group A in `groups` table with group_number, dates, and volume
         $createRes = $this->actingAs($coordinator, 'sanctum')
             ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/create", [
                 'name' => 'Group A',
+                'group_number' => 'GRP-01',
                 'max_students' => 40,
+                'start_date' => '2026-09-05',
+                'registration_deadline' => '2026-08-25',
+                'status' => 'Upcoming',
             ]);
 
-        $createRes->assertStatus(201)->assertJsonPath('name', 'Group A');
+        $createRes->assertStatus(201)
+            ->assertJsonPath('name', 'Group A')
+            ->assertJsonPath('group_number', 'GRP-01')
+            ->assertJsonPath('max_students', 40)
+            ->assertJsonPath('start_date', '2026-09-05')
+            ->assertJsonPath('registration_deadline', '2026-08-25')
+            ->assertJsonPath('status', 'Upcoming');
         $groupA = Group::where('batch_id', $batch->id)->where('name', 'Group A')->first();
         $this->assertNotNull($groupA);
         $this->assertSame(['Group A'], $batch->fresh()->groups);
@@ -72,12 +82,21 @@ class BatchGroupWorkflowTest extends TestCase
             'group_id' => $groupA->id,
         ]);
 
-        // Rename Group A -> Alpha Group and verify cascade
+        // Edit Group A details (name, number, volume, dates, status) -> Alpha Group and verify cascade
         $renameRes = $this->actingAs($coordinator, 'sanctum')
             ->putJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/{$groupA->id}", [
                 'name' => 'Alpha Group',
+                'group_number' => 'GRP-ALPHA',
+                'max_students' => 60,
+                'start_date' => '2026-09-10',
+                'status' => 'Active',
             ]);
-        $renameRes->assertStatus(200)->assertJsonPath('name', 'Alpha Group');
+        $renameRes->assertStatus(200)
+            ->assertJsonPath('name', 'Alpha Group')
+            ->assertJsonPath('group_number', 'GRP-ALPHA')
+            ->assertJsonPath('max_students', 60)
+            ->assertJsonPath('start_date', '2026-09-10')
+            ->assertJsonPath('status', 'Active');
         $this->assertSame(['Alpha Group'], $batch->fresh()->groups);
         $this->assertDatabaseHas('user_courses', [
             'user_id' => $student->id,

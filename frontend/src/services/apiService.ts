@@ -300,11 +300,11 @@ export const groupService = {
         const response = await api.get(`/courses/${courseId}/batches/${batchId}/groups-list`);
         return response.data;
     },
-    create: async (courseId: string | number, batchId: string | number, data: { name: string; max_students?: number | null; status?: string }) => {
+    create: async (courseId: string | number, batchId: string | number, data: { name: string; group_number?: string | null; max_students?: number | null; start_date?: string | null; registration_deadline?: string | null; status?: string }) => {
         const response = await api.post(`/courses/${courseId}/batches/${batchId}/groups/create`, data);
         return response.data;
     },
-    update: async (courseId: string | number, batchId: string | number, groupId: string | number, data: { name: string; max_students?: number | null; status?: string }) => {
+    update: async (courseId: string | number, batchId: string | number, groupId: string | number, data: { name: string; group_number?: string | null; max_students?: number | null; start_date?: string | null; registration_deadline?: string | null; status?: string }) => {
         const response = await api.put(`/courses/${courseId}/batches/${batchId}/groups/${groupId}`, data);
         return response.data;
     },

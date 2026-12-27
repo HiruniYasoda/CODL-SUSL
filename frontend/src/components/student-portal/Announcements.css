@@ -423,6 +423,7 @@
         opacity: 0.78;
     }
 
+    .ann-slide-card.pos-right-1 {
         transform: translateX(-42%) scale(0.88);
         opacity: 0.78;
     }
@@ -485,4 +486,3 @@
     flex-shrink: 0;
     margin-left: 2px;
 }
-
