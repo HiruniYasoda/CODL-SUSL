@@ -183,7 +183,7 @@ export const BatchGroupExchangeRequests: React.FC = () => {
             <div style={{ marginBottom: '24px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                 <button
                     className="am-back-btn"
-                    onClick={() => navigate(`/admin/courses/manage/${id}/batches/${batchId}/groups`)}
+                    onClick={() => navigate(`/admin/courses/manage/${id}?batch=${encodeURIComponent(batchName)}`)}
                     title="Back to Batch Groups"
                 >
                     <ArrowLeft size={18} />
@@ -194,8 +194,6 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                     <span onClick={() => navigate(`/admin/courses/manage/${id}`)}>{courseTitle}</span>
                     <ChevronRight size={14} />
                     <span onClick={() => navigate(`/admin/courses/manage/${id}?batch=${encodeURIComponent(batchName)}`)}>{batchName}</span>
-                    <ChevronRight size={14} />
-                    <span onClick={() => navigate(`/admin/courses/manage/${id}/batches/${batchId}/groups`)}>Batch Groups</span>
                     <ChevronRight size={14} />
                     <span className="current">Exchange Requests</span>
                 </div>
@@ -240,9 +238,9 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                             type="button"
                             className="admin-btn-secondary"
                             style={{ height: '42px', padding: '0 18px', borderRadius: '10px', fontSize: '13px', fontWeight: 700 }}
-                            onClick={() => navigate(`/admin/courses/manage/${id}/batches/${batchId}/groups`)}
+                            onClick={() => navigate(`/admin/courses/manage/${id}?batch=${encodeURIComponent(batchName)}`)}
                         >
-                            ← Back to Group Allocation
+                            ← Back to Groups
                         </button>
                     </div>
                 </div>
