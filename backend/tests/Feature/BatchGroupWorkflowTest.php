@@ -460,4 +460,76 @@ class BatchGroupWorkflowTest extends TestCase
             ->postJson("/api/student/courses/{$course->id}/exchange-group", ['target_group' => 'Closed Group'])
             ->assertStatus(422);
     }
+
+    public function test_server_side_capacity_enforcement_on_direct_assignments_and_approvals(): void
+    {
+        $coordinator = User::factory()->create(['role' => 'coordinator']);
+        $secretary = User::factory()->create(['role' => 'secretary']);
+        $director = User::factory()->create(['role' => 'director']);
+        $student1 = User::factory()->create(['role' => 'student', 'student_number' => '26CODL0201']);
+        $student2 = User::factory()->create(['role' => 'student', 'student_number' => '26CODL0202']);
+
+        [$course, $batch] = $this->createCourseWithBatch();
+        $course->update(['coordinator_id' => $coordinator->id, 'secretary_id' => $secretary->id]);
+
+        Group::create([
+            'course_id' => $course->id,
+            'batch_id' => $batch->id,
+            'name' => 'Group A',
+            'max_students' => 1,
+            'status' => 'Active',
+        ]);
+        $batch->syncGroupsJsonFromTable();
+
+        $course->students()->attach($student1->id, ['batch' => 'Batch 01']);
+        $course->students()->attach($student2->id, ['batch' => 'Batch 01']);
+
+        // 1. Direct bulk manageGroups assigning 2 students into capacity-1 group must fail with 422 and roll back
+        $this->actingAs($coordinator, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups", [
+                'groups' => ['Group A'],
+                'assignments' => [
+                    ['student_id' => $student1->id, 'group' => 'Group A', 'set_batch' => true],
+                    ['student_id' => $student2->id, 'group' => 'Group A', 'set_batch' => true],
+                ],
+            ])
+            ->assertStatus(422);
+
+        $this->assertDatabaseHas('user_courses', ['user_id' => $student1->id, 'group' => null]);
+
+        // 2. Assign student1 cleanly (fills 1/1)
+        $this->actingAs($coordinator, 'sanctum')
+            ->putJson("/api/courses/{$course->id}/students/{$student1->id}/group", ['group' => 'Group A'])
+            ->assertStatus(200);
+
+        // 3. Direct single assignment of student2 into full Group A fails cleanly with 422
+        $this->actingAs($coordinator, 'sanctum')
+            ->putJson("/api/courses/{$course->id}/students/{$student2->id}/group", ['group' => 'Group A'])
+            ->assertStatus(422);
+
+        // 4. Direct enrollStudent into full Group A also fails with 422
+        $student3 = User::factory()->create(['role' => 'student', 'student_number' => '26CODL0203']);
+        $this->actingAs($coordinator, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/enroll", [
+                'student_id' => '26CODL0203',
+                'batch' => 'Batch 01',
+                'group' => 'Group A',
+            ])
+            ->assertStatus(422);
+
+        // 5. Application approval assigning full Group A fails cleanly at coordinator stage (422)
+        $app = CourseApplication::create([
+            'applicant_name' => 'Test Overflow',
+            'display_name' => 'Test O.',
+            'applicant_email' => 'overflow@example.com',
+            'applicant_nic' => '200199988877',
+            'course_id' => $course->id,
+            'batch_id' => $batch->id,
+            'status' => 'pending',
+            'approval_level' => 0,
+            'is_new_applicant' => true,
+        ]);
+        $this->actingAs($secretary, 'sanctum')->postJson("/api/course-applications/{$app->id}/approve")->assertStatus(200);
+        $this->actingAs($coordinator, 'sanctum')->postJson("/api/course-applications/{$app->id}/approve", ['group' => 'Group A'])->assertStatus(422);
+    }
 }

@@ -159,8 +159,12 @@ class CourseService
             $pivotData = ['batch' => $batch];
             if ($hasGroup) {
                 $cleanGroup = $group !== null && trim($group) !== '' ? trim($group) : null;
+                $targetGroupRecord = $this->resolveLockedGroupRecord($course->id, $batch, $cleanGroup);
+                if ($targetGroupRecord) {
+                    $targetGroupRecord->ensureCapacityForAdditional(1, (int) $user->id);
+                }
                 $pivotData['group'] = $cleanGroup;
-                $pivotData['group_id'] = $this->resolveGroupId($course->id, $batch, $cleanGroup);
+                $pivotData['group_id'] = $targetGroupRecord ? $targetGroupRecord->id : null;
             }
             $course->students()->syncWithoutDetaching([$user->id => $pivotData]);
             $this->clearManageCourseCache($course->id);
@@ -194,59 +198,65 @@ class CourseService
      */
     public function updateStudentGroup(Course $course, string $studentIdentifier, ?string $group, ?User $actor): array
     {
-        $user = User::where('student_number', $studentIdentifier)
-            ->orWhere('id', $studentIdentifier)
-            ->firstOrFail();
+        return DB::transaction(function () use ($course, $studentIdentifier, $group, $actor) {
+            $user = User::where('student_number', $studentIdentifier)
+                ->orWhere('id', $studentIdentifier)
+                ->firstOrFail();
 
-        $existingPivot = DB::table('user_courses')
-            ->where('user_id', $user->id)
-            ->where('course_id', $course->id)
-            ->first();
+            $existingPivot = DB::table('user_courses')
+                ->where('user_id', $user->id)
+                ->where('course_id', $course->id)
+                ->first();
 
-        $oldGroup = $existingPivot ? $existingPivot->group : null;
-        $batchName = $existingPivot ? $existingPivot->batch : null;
-        $cleanGroup = $group !== null && trim($group) !== '' ? trim($group) : null;
-        $groupId = $this->resolveGroupId($course->id, $batchName, $cleanGroup);
+            $oldGroup = $existingPivot ? $existingPivot->group : null;
+            $batchName = $existingPivot ? $existingPivot->batch : null;
+            $cleanGroup = $group !== null && trim($group) !== '' ? trim($group) : null;
+            $targetGroupRecord = $this->resolveLockedGroupRecord($course->id, $batchName, $cleanGroup);
+            if ($targetGroupRecord) {
+                $targetGroupRecord->ensureCapacityForAdditional(1, (int) $user->id);
+            }
+            $groupId = $targetGroupRecord ? $targetGroupRecord->id : null;
 
-        $course->students()->updateExistingPivot($user->id, [
-            'group' => $cleanGroup,
-            'group_id' => $groupId,
-        ]);
-
-        if ($cleanGroup !== $oldGroup) {
-            GroupExchangeHistory::create([
-                'user_id' => $user->id,
-                'course_id' => $course->id,
-                'batch_name' => $batchName,
-                'from_group' => $oldGroup,
-                'to_group' => $cleanGroup ?? 'Unassigned',
-                'changed_by' => $actor ? $actor->id : null,
-                'method' => 'manual_assignment',
+            $course->students()->updateExistingPivot($user->id, [
+                'group' => $cleanGroup,
+                'group_id' => $groupId,
             ]);
-        }
 
-        $this->clearManageCourseCache($course->id);
+            if ($cleanGroup !== $oldGroup) {
+                GroupExchangeHistory::create([
+                    'user_id' => $user->id,
+                    'course_id' => $course->id,
+                    'batch_name' => $batchName,
+                    'from_group' => $oldGroup,
+                    'to_group' => $cleanGroup ?? 'Unassigned',
+                    'changed_by' => $actor ? $actor->id : null,
+                    'method' => 'manual_assignment',
+                ]);
+            }
 
-        if ($actor) {
-            ActivityLog::log(
-                $actor->id,
-                "Updated student group for {$user->full_name}",
-                "Student: " . ($user->student_number ?: $user->id) . " assigned to " . ($cleanGroup ?: 'Unassigned') . " in course {$course->code}",
-                'user'
-            );
-        }
+            $this->clearManageCourseCache($course->id);
 
-        return [
-            'message' => 'Student group updated successfully',
-            'group' => $cleanGroup,
-            'student_id' => $user->student_number ?: (string)$user->id,
-        ];
+            if ($actor) {
+                ActivityLog::log(
+                    $actor->id,
+                    "Updated student group for {$user->full_name}",
+                    "Student: " . ($user->student_number ?: $user->id) . " assigned to " . ($cleanGroup ?: 'Unassigned') . " in course {$course->code}",
+                    'user'
+                );
+            }
+
+            return [
+                'message' => 'Student group updated successfully',
+                'group' => $cleanGroup,
+                'student_id' => $user->student_number ?: (string)$user->id,
+            ];
+        });
     }
 
     /**
-     * Resolve relational Group ID for a course, batch name, and group name.
+     * Resolve and row-lock relational Group record for a course, batch name, and group name.
      */
-    protected function resolveGroupId(int $courseId, ?string $batchName, ?string $groupName): ?int
+    protected function resolveLockedGroupRecord(int $courseId, ?string $batchName, ?string $groupName): ?Group
     {
         if (!$groupName) {
             return null;
@@ -261,8 +271,10 @@ class CourseService
             return null;
         }
 
-        $group = Group::where('batch_id', $batch->id)->where('name', $groupName)->first();
-        return $group ? $group->id : null;
+        return Group::where('batch_id', $batch->id)
+            ->where('name', $groupName)
+            ->lockForUpdate()
+            ->first();
     }
 
     /**

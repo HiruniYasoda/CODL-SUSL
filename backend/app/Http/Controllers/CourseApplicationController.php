@@ -296,11 +296,15 @@ class CourseApplicationController extends Controller
                     $application->coordinator_comment = $comment;
                     $application->coordinator_approved_at = now();
                     if ($request->has('group')) {
-                        $assignedGroup = $request->input('group') ?: null;
-                        $application->group = $assignedGroup;
-                        $application->group_id = ($assignedGroup && $application->batch_id)
-                            ? optional(Group::where('batch_id', $application->batch_id)->where('name', $assignedGroup)->first())->id
+                        $assignedGroup = $request->input('group') ? trim((string) $request->input('group')) : null;
+                        $targetGroupRecord = ($assignedGroup && $application->batch_id)
+                            ? Group::where('batch_id', $application->batch_id)->where('name', $assignedGroup)->lockForUpdate()->first()
                             : null;
+                        if ($targetGroupRecord) {
+                            $targetGroupRecord->ensureCapacityForAdditional(1, $application->user_id ? (int) $application->user_id : null);
+                        }
+                        $application->group = $assignedGroup;
+                        $application->group_id = $targetGroupRecord ? $targetGroupRecord->id : null;
                     }
                     $application->approval_level = 2;
                     $application->status = 'pending';
@@ -313,11 +317,12 @@ class CourseApplicationController extends Controller
                     $application->director_comment = $comment;
                     $application->director_approved_at = now();
                     if ($request->has('group') && $request->input('group') !== null && $request->input('group') !== '') {
-                        $assignedGroup = $request->input('group');
-                        $application->group = $assignedGroup;
-                        $application->group_id = $application->batch_id
-                            ? optional(Group::where('batch_id', $application->batch_id)->where('name', $assignedGroup)->first())->id
+                        $assignedGroup = trim((string) $request->input('group'));
+                        $targetGroupRecord = $application->batch_id
+                            ? Group::where('batch_id', $application->batch_id)->where('name', $assignedGroup)->lockForUpdate()->first()
                             : null;
+                        $application->group = $assignedGroup;
+                        $application->group_id = $targetGroupRecord ? $targetGroupRecord->id : null;
                     }
                     $application->approval_level = 3;
                     $application->status = 'approved';
@@ -401,12 +406,18 @@ class CourseApplicationController extends Controller
                     }
 
                     if ($newUser) {
-
                         $batchName = $application->batch ? $application->batch->name : null;
-                        $groupId = $application->group_id;
-                        if (!$groupId && $application->group && $application->batch_id) {
-                            $groupId = optional(Group::where('batch_id', $application->batch_id)->where('name', $application->group)->first())->id;
+                        $targetGroupRecord = null;
+                        if ($application->batch_id && $application->group) {
+                            $targetGroupRecord = Group::where('batch_id', $application->batch_id)
+                                ->where('name', $application->group)
+                                ->lockForUpdate()
+                                ->first();
+                            if ($targetGroupRecord) {
+                                $targetGroupRecord->ensureCapacityForAdditional(1, (int) $newUser->id);
+                            }
                         }
+                        $groupId = $targetGroupRecord ? $targetGroupRecord->id : $application->group_id;
                         $newUser->courses()->syncWithoutDetaching([
                             $application->course_id => [
                                 'batch' => $batchName,
@@ -414,6 +425,7 @@ class CourseApplicationController extends Controller
                                 'group_id' => $groupId,
                             ]
                         ]);
+                        $application->group_id = $groupId;
                         $application->user_id = $newUser->id;
                     }
                     break;

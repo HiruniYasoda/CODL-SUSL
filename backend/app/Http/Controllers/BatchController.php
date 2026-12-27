@@ -277,25 +277,75 @@ class BatchController extends Controller
         ]);
 
         $cleanGroups = array_values(array_unique(array_filter(array_map('trim', $validated['groups']))));
-        $batch->syncGroupsTable($cleanGroups);
-        $groupMap = $batch->groupRecords()->pluck('id', 'name');
-
         $admin = $request->user();
 
-        if (isset($validated['assignments']) && is_array($validated['assignments'])) {
-            $course = Course::findOrFail($courseId);
-            foreach ($validated['assignments'] as $item) {
-                $studentId = $item['student_id'];
-                $group = isset($item['group']) && trim($item['group']) !== '' ? trim($item['group']) : null;
-                if ($group !== null && !in_array($group, $cleanGroups)) {
-                    $group = null;
+        DB::transaction(function () use ($courseId, $batch, $validated, $cleanGroups, $admin) {
+            $batch->syncGroupsTable($cleanGroups);
+            $lockedGroups = $batch->groupRecords()->orderBy('id')->lockForUpdate()->get()->keyBy('name');
+            $groupMap = $lockedGroups->pluck('id', 'name');
+
+            if (isset($validated['assignments']) && is_array($validated['assignments'])) {
+                $course = Course::findOrFail($courseId);
+                $resolvedAssignments = [];
+
+                // Start capacity tracking from current DB assignments in this batch
+                $currentBatchEnrollments = DB::table('user_courses')
+                    ->where('course_id', $courseId)
+                    ->where(function ($q) use ($batch) {
+                        $q->where('batch', $batch->name)->orWhereNull('batch');
+                    })
+                    ->select('user_id', 'group')
+                    ->get();
+
+                $projectedUserGroup = [];
+                foreach ($currentBatchEnrollments as $row) {
+                    $projectedUserGroup[(int) $row->user_id] = $row->group;
                 }
 
-                $user = \App\Models\User::where('id', $studentId)
-                    ->orWhere('student_number', $studentId)
-                    ->first();
+                foreach ($validated['assignments'] as $item) {
+                    $studentId = $item['student_id'];
+                    $group = isset($item['group']) && trim($item['group']) !== '' ? trim($item['group']) : null;
+                    if ($group !== null && !in_array($group, $cleanGroups)) {
+                        $group = null;
+                    }
 
-                if ($user) {
+                    $user = \App\Models\User::where('id', $studentId)
+                        ->orWhere('student_number', $studentId)
+                        ->first();
+
+                    if ($user) {
+                        $projectedUserGroup[(int) $user->id] = $group;
+                        $resolvedAssignments[] = [
+                            'user' => $user,
+                            'group' => $group,
+                            'set_batch' => !empty($item['set_batch']),
+                        ];
+                    }
+                }
+
+                // Validate max_students per target group before committing any changes
+                $groupCounts = [];
+                foreach ($projectedUserGroup as $assignedGroupName) {
+                    if ($assignedGroupName !== null) {
+                        $groupCounts[$assignedGroupName] = ($groupCounts[$assignedGroupName] ?? 0) + 1;
+                    }
+                }
+
+                foreach ($lockedGroups as $gName => $gRecord) {
+                    if ($gRecord->max_students !== null) {
+                        $projected = $groupCounts[$gName] ?? 0;
+                        if ($projected > (int) $gRecord->max_students) {
+                            abort(response()->json([
+                                'message' => "Cannot assign {$projected} student(s) to {$gName}: maximum capacity is {$gRecord->max_students}."
+                            ], 422));
+                        }
+                    }
+                }
+
+                foreach ($resolvedAssignments as $entry) {
+                    $user = $entry['user'];
+                    $group = $entry['group'];
+
                     $existingPivot = DB::table('user_courses')
                         ->where('user_id', $user->id)
                         ->where('course_id', $courseId)
@@ -307,7 +357,7 @@ class BatchController extends Controller
                         'group' => $group,
                         'group_id' => $group !== null ? ($groupMap[$group] ?? null) : null,
                     ];
-                    if ($group !== null || !empty($item['set_batch'])) {
+                    if ($group !== null || $entry['set_batch']) {
                         $pivotUpdate['batch'] = $batch->name;
                     }
                     $course->students()->updateExistingPivot($user->id, $pivotUpdate);
@@ -325,7 +375,9 @@ class BatchController extends Controller
                     }
                 }
             }
-        }
+        });
+
+        $batch->refresh();
 
         \App\Http\Controllers\CourseController::clearManageCourseCache($courseId);
 
@@ -452,50 +504,53 @@ class BatchController extends Controller
             $course = Course::findOrFail($courseId);
             $oldGroup = $exchangeRequest->current_group;
             $newGroup = $exchangeRequest->requested_group;
-            $targetGroupRecord = Group::where('batch_id', $batch->id)->where('name', $newGroup)->first();
 
-            if ($targetGroupRecord && $targetGroupRecord->max_students !== null) {
-                $currentTargetCount = \Illuminate\Support\Facades\DB::table('user_courses')
-                    ->where('course_id', $courseId)
-                    ->where('user_id', '!=', $exchangeRequest->user_id)
-                    ->where(function ($q) use ($targetGroupRecord, $batch, $newGroup) {
-                        $q->where('group_id', $targetGroupRecord->id)
-                            ->orWhere(function ($q2) use ($batch, $newGroup) {
-                                $q2->where('batch', $batch->name)->where('group', $newGroup);
-                            });
-                    })
-                    ->distinct()
-                    ->count('user_id');
+            DB::transaction(function () use ($courseId, $course, $batch, $exchangeRequest, $staff, $validated, &$oldGroup, &$newGroup) {
+                $lockedRequest = \App\Models\GroupExchangeRequest::where('id', $exchangeRequest->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-                if ($currentTargetCount >= (int) $targetGroupRecord->max_students) {
-                    return response()->json([
-                        'message' => "Cannot approve exchange: {$newGroup} has already reached its maximum capacity ({$targetGroupRecord->max_students})."
-                    ], 422);
+                if ($lockedRequest->status !== 'pending') {
+                    abort(response()->json([
+                        'message' => "This request has already been {$lockedRequest->status}."
+                    ], 400));
                 }
-            }
 
-            $course->students()->updateExistingPivot($exchangeRequest->user_id, [
-                'group' => $newGroup,
-                'group_id' => $targetGroupRecord ? $targetGroupRecord->id : null,
-                'batch' => $batch->name
-            ]);
+                $oldGroup = $lockedRequest->current_group;
+                $newGroup = $lockedRequest->requested_group;
 
-            \App\Models\GroupExchangeHistory::create([
-                'user_id' => $exchangeRequest->user_id,
-                'course_id' => $courseId,
-                'batch_name' => $batch->name,
-                'from_group' => $oldGroup,
-                'to_group' => $newGroup,
-                'changed_by' => $staff ? $staff->id : null,
-                'method' => 'request_approval',
-            ]);
+                $targetGroupRecord = Group::where('batch_id', $batch->id)
+                    ->where('name', $newGroup)
+                    ->lockForUpdate()
+                    ->first();
 
-            $exchangeRequest->update([
-                'status' => 'approved',
-                'action_by' => $staff ? $staff->id : null,
-                'action_at' => now(),
-                'action_comment' => $validated['comment'] ?? null,
-            ]);
+                if ($targetGroupRecord) {
+                    $targetGroupRecord->ensureCapacityForAdditional(1, (int) $lockedRequest->user_id);
+                }
+
+                $course->students()->updateExistingPivot($lockedRequest->user_id, [
+                    'group' => $newGroup,
+                    'group_id' => $targetGroupRecord ? $targetGroupRecord->id : null,
+                    'batch' => $batch->name
+                ]);
+
+                \App\Models\GroupExchangeHistory::create([
+                    'user_id' => $lockedRequest->user_id,
+                    'course_id' => $courseId,
+                    'batch_name' => $batch->name,
+                    'from_group' => $oldGroup,
+                    'to_group' => $newGroup,
+                    'changed_by' => $staff ? $staff->id : null,
+                    'method' => 'request_approval',
+                ]);
+
+                $lockedRequest->update([
+                    'status' => 'approved',
+                    'action_by' => $staff ? $staff->id : null,
+                    'action_at' => now(),
+                    'action_comment' => $validated['comment'] ?? null,
+                ]);
+            });
 
             \App\Http\Controllers\CourseController::clearManageCourseCache($courseId);
 
