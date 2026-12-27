@@ -18,6 +18,14 @@ interface HistoryItem {
     text: string;
 }
 
+interface GroupCapacityInfo {
+    id: number;
+    name: string;
+    max_students?: number | null;
+    students_count: number;
+    is_full: boolean;
+}
+
 interface GroupRequest {
     id: number;
     user_id: number;
@@ -32,6 +40,9 @@ interface GroupRequest {
     action_at: string | null;
     action_comment: string | null;
     created_at: string;
+    target_group_count?: number;
+    target_group_max?: number | null;
+    target_group_full?: boolean;
     user?: {
         id: number;
         student_number?: string;
@@ -53,6 +64,7 @@ export const BatchGroupExchangeRequests: React.FC = () => {
     const [courseTitle, setCourseTitle] = useState<string>('');
     const [batchName, setBatchName] = useState<string>('');
     const [requests, setRequests] = useState<GroupRequest[]>([]);
+    const [groupCapacities, setGroupCapacities] = useState<GroupCapacityInfo[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
     const [searchQuery, setSearchQuery] = useState('');
@@ -80,6 +92,7 @@ export const BatchGroupExchangeRequests: React.FC = () => {
 
             const res = await batchService.getGroupRequests(id, batchId);
             setRequests(res.requests || []);
+            setGroupCapacities(Array.isArray(res.groups) ? res.groups : []);
             if (res.batch?.name) {
                 setBatchName(res.batch.name);
             }
@@ -95,18 +108,30 @@ export const BatchGroupExchangeRequests: React.FC = () => {
         loadData();
     }, [id, batchId]);
 
-    const handleResolve = async (action: 'approve' | 'reject') => {
-        if (!selectedRequest || !id || !batchId) return;
+    const getCapacityInfo = (req: GroupRequest) => {
+        const target = req.requested_group?.trim().toLowerCase();
+        const grp = groupCapacities.find(g => g.name.trim().toLowerCase() === target);
+        const count = grp?.students_count ?? req.target_group_count ?? 0;
+        const max = grp?.max_students ?? req.target_group_max ?? null;
+        const isFull = max !== null && max !== undefined ? count >= Number(max) : Boolean(req.target_group_full);
+        return { count, max, isFull };
+    };
+
+    const handleResolve = async (action: 'approve' | 'reject', requestOverride?: GroupRequest) => {
+        const targetReq = requestOverride || selectedRequest;
+        if (!targetReq || !id || !batchId) return;
         try {
             setIsProcessing(true);
-            const res = await batchService.resolveGroupRequest(id, batchId, selectedRequest.id, {
+            const res = await batchService.resolveGroupRequest(id, batchId, targetReq.id, {
                 action,
-                comment: actionComment.trim() || undefined
+                comment: !requestOverride ? (actionComment.trim() || undefined) : undefined
             });
 
-            toast.success(res.message || `Request ${action}d successfully!`);
-            setSelectedRequest(null);
-            setActionComment('');
+            toast.success(res.message || `Request ${action === 'approve' ? 'accepted' : 'declined'} successfully!`);
+            if (!requestOverride || selectedRequest?.id === targetReq.id) {
+                setSelectedRequest(null);
+                setActionComment('');
+            }
             await loadData();
         } catch (err: any) {
             console.error(`Failed to ${action} request:`, err);
@@ -362,13 +387,13 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                     <table className="cm-table interactive-table">
                         <thead>
                             <tr>
-                                <th style={{ width: '25%' }}>Student Details</th>
-                                <th style={{ width: '16%' }}>Student ID / Reg No</th>
-                                <th style={{ width: '15%' }}>Existing Group</th>
+                                <th style={{ width: '23%' }}>Student Details</th>
+                                <th style={{ width: '14%' }}>Student ID / Reg No</th>
+                                <th style={{ width: '13%' }}>Existing Group</th>
                                 <th style={{ width: '15%' }}>Requested Group</th>
-                                <th style={{ width: '12%' }}>Requested Date</th>
+                                <th style={{ width: '11%' }}>Requested Date</th>
                                 <th style={{ width: '10%' }}>Status</th>
-                                <th style={{ width: '7%', textAlign: 'center' }}>Review</th>
+                                <th style={{ width: '14%', textAlign: 'right' }}>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -377,12 +402,14 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                                 const studentName = u?.display_name || u?.full_name || `Student #${req.user_id}`;
                                 const studentId = u?.student_number || `ID ${req.user_id}`;
                                 const dateFormatted = req.created_at ? new Date(req.created_at).toLocaleDateString() : 'N/A';
+                                const cap = getCapacityInfo(req);
+                                const isFullBlocked = req.status === 'pending' && cap.isFull;
 
                                 return (
-                                    <tr key={req.id}>
+                                    <tr key={req.id} style={isFullBlocked ? { background: '#FEF2F2' } : undefined}>
                                         <td>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                                <div style={{ width: '34px', height: '34px', borderRadius: '50%', background: '#F1F5F9', color: '#64748B', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '13px' }}>
+                                                <div style={{ width: '34px', height: '34px', borderRadius: '50%', background: isFullBlocked ? '#FEE2E2' : '#F1F5F9', color: isFullBlocked ? '#DC2626' : '#64748B', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: '13px' }}>
                                                     {studentName.charAt(0).toUpperCase()}
                                                 </div>
                                                 <div>
@@ -413,24 +440,40 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                                             )}
                                         </td>
                                         <td>
-                                            <span style={{
-                                                display: 'inline-block',
-                                                padding: '3px 10px',
-                                                borderRadius: '10px',
-                                                fontSize: '12px',
-                                                fontWeight: 700,
-                                                background: '#F5F3FF',
-                                                color: 'var(--primary-color)',
-                                                border: '1px solid #DDD6FE'
-                                            }}>
-                                                {req.requested_group}
-                                            </span>
+                                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                                                <span style={{
+                                                    display: 'inline-block',
+                                                    padding: '3px 10px',
+                                                    borderRadius: '10px',
+                                                    fontSize: '12px',
+                                                    fontWeight: 700,
+                                                    background: isFullBlocked ? '#FEE2E2' : '#F5F3FF',
+                                                    color: isFullBlocked ? '#DC2626' : 'var(--primary-color)',
+                                                    border: isFullBlocked ? '1px solid #FECACA' : '1px solid #DDD6FE'
+                                                }}>
+                                                    {req.requested_group}
+                                                </span>
+                                                {cap.max !== null && cap.max !== undefined && (
+                                                    <span style={{ fontSize: '11px', fontWeight: 700, color: isFullBlocked ? '#DC2626' : '#64748B' }}>
+                                                        {cap.count} / {cap.max} enrolled
+                                                    </span>
+                                                )}
+                                            </div>
                                         </td>
                                         <td style={{ fontSize: '13px', color: '#64748B' }}>
                                             {dateFormatted}
                                         </td>
                                         <td>
-                                            {req.status === 'pending' && (
+                                            {req.status === 'pending' && isFullBlocked && (
+                                                <span style={{
+                                                    display: 'inline-flex', alignItems: 'center', gap: '5px',
+                                                    padding: '4px 10px', borderRadius: '10px', fontSize: '11px', fontWeight: 800,
+                                                    background: '#FEE2E2', color: '#DC2626', border: '1px solid #FECACA'
+                                                }}>
+                                                    <AlertCircle size={12} /> Group Full
+                                                </span>
+                                            )}
+                                            {req.status === 'pending' && !isFullBlocked && (
                                                 <span style={{
                                                     display: 'inline-flex', alignItems: 'center', gap: '4px',
                                                     padding: '3px 8px', borderRadius: '10px', fontSize: '11px', fontWeight: 800,
@@ -458,38 +501,67 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                                                 </span>
                                             )}
                                         </td>
-                                        <td style={{ textAlign: 'center' }}>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setSelectedRequest(req);
-                                                    setActionComment(req.action_comment || '');
-                                                }}
-                                                title="View & Review Request Details"
-                                                style={{
-                                                    width: '34px',
-                                                    height: '34px',
-                                                    borderRadius: '8px',
-                                                    background: '#F8FAFC',
-                                                    border: '1px solid #E2E8F0',
-                                                    color: 'var(--primary-color)',
-                                                    cursor: 'pointer',
-                                                    display: 'inline-flex',
-                                                    alignItems: 'center',
-                                                    justifyContent: 'center',
-                                                    transition: 'all 0.2s ease'
-                                                }}
-                                                onMouseEnter={e => {
-                                                    e.currentTarget.style.background = '#F5F3FF';
-                                                    e.currentTarget.style.borderColor = 'var(--primary-color)';
-                                                }}
-                                                onMouseLeave={e => {
-                                                    e.currentTarget.style.background = '#F8FAFC';
-                                                    e.currentTarget.style.borderColor = '#E2E8F0';
-                                                }}
-                                            >
-                                                <Eye size={17} />
-                                            </button>
+                                        <td style={{ textAlign: 'right' }}>
+                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
+                                                {req.status === 'pending' && !isFullBlocked && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isProcessing}
+                                                        onClick={() => handleResolve('approve', req)}
+                                                        title="Accept Exchange"
+                                                        style={{
+                                                            height: '32px', padding: '0 10px', borderRadius: '8px',
+                                                            background: '#ECFDF5', border: '1px solid #A7F3D0',
+                                                            color: '#059669', fontSize: '12px', fontWeight: 700,
+                                                            cursor: isProcessing ? 'not-allowed' : 'pointer',
+                                                            display: 'inline-flex', alignItems: 'center', gap: '4px'
+                                                        }}
+                                                    >
+                                                        <Check size={14} /> Accept
+                                                    </button>
+                                                )}
+                                                {req.status === 'pending' && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={isProcessing}
+                                                        onClick={() => handleResolve('reject', req)}
+                                                        title="Decline Exchange"
+                                                        style={{
+                                                            height: '32px', padding: '0 10px', borderRadius: '8px',
+                                                            background: '#FEF2F2', border: '1px solid #FECACA',
+                                                            color: '#DC2626', fontSize: '12px', fontWeight: 700,
+                                                            cursor: isProcessing ? 'not-allowed' : 'pointer',
+                                                            display: 'inline-flex', alignItems: 'center', gap: '4px'
+                                                        }}
+                                                    >
+                                                        <X size={14} /> Decline
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSelectedRequest(req);
+                                                        setActionComment(req.action_comment || '');
+                                                    }}
+                                                    title="View Request Details"
+                                                    style={{
+                                                        height: '32px',
+                                                        padding: '0 10px',
+                                                        borderRadius: '8px',
+                                                        background: '#F8FAFC',
+                                                        border: '1px solid #E2E8F0',
+                                                        color: 'var(--primary-color)',
+                                                        fontSize: '12px',
+                                                        fontWeight: 700,
+                                                        cursor: 'pointer',
+                                                        display: 'inline-flex',
+                                                        alignItems: 'center',
+                                                        gap: '4px'
+                                                    }}
+                                                >
+                                                    <Eye size={14} /> View
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 );
@@ -656,17 +728,22 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                                     border: '1px solid #E2E8F0',
                                     borderRadius: '10px',
                                     padding: '12px 14px',
-                                    maxHeight: '130px',
+                                    maxHeight: '150px',
                                     overflowY: 'auto'
                                 }}>
                                     {selectedRequest.exchange_history && selectedRequest.exchange_history.length > 0 ? (
-                                        <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                             {selectedRequest.exchange_history.map(h => (
-                                                <li key={h.id} style={{ fontSize: '12px', color: '#334155', lineHeight: 1.4 }}>
-                                                    <strong>{h.date}</strong> exchanged into group <strong>{h.to_group}</strong>
-                                                </li>
+                                                <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', paddingBottom: '6px', borderBottom: '1px dashed #E2E8F0', fontSize: '12px', color: '#334155', lineHeight: 1.4 }}>
+                                                    <span>
+                                                        <strong>{h.datetime || h.date}</strong>: {h.from_group || 'Unassigned'} → <strong style={{ color: 'var(--primary-color)' }}>{h.to_group}</strong>
+                                                    </span>
+                                                    <span style={{ fontSize: '10px', fontWeight: 700, padding: '2px 8px', borderRadius: '6px', background: h.method === 'request_approval' ? '#ECFDF5' : '#EEF2FF', color: h.method === 'request_approval' ? '#059669' : '#4F46E5', whiteSpace: 'nowrap' }}>
+                                                        {h.method === 'request_approval' ? 'Request Approved' : 'Staff Reassigned'}
+                                                    </span>
+                                                </div>
                                             ))}
-                                        </ul>
+                                        </div>
                                     ) : (
                                         <span style={{ fontSize: '12px', color: '#94A3B8', fontStyle: 'italic' }}>
                                             No previous group exchanges available for this student.
@@ -755,40 +832,58 @@ export const BatchGroupExchangeRequests: React.FC = () => {
                                         onClick={() => handleResolve('reject')}
                                         disabled={isProcessing}
                                     >
-                                        <X size={16} /> Reject
+                                        <X size={16} /> Decline
                                     </button>
 
-                                    <button
-                                        type="button"
-                                        className="admin-btn-primary"
-                                        style={{
+                                    {getCapacityInfo(selectedRequest).isFull ? (
+                                        <span style={{
                                             height: '40px',
-                                            padding: '0 20px',
+                                            padding: '0 16px',
                                             borderRadius: '10px',
                                             fontSize: '13px',
-                                            fontWeight: 700,
-                                            background: 'var(--primary-color)',
-                                            color: '#FFFFFF',
-                                            border: 'none',
-                                            cursor: isProcessing ? 'not-allowed' : 'pointer',
-                                            display: 'flex',
+                                            fontWeight: 800,
+                                            background: '#FEE2E2',
+                                            color: '#DC2626',
+                                            border: '1px solid #FECACA',
+                                            display: 'inline-flex',
                                             alignItems: 'center',
                                             gap: '6px'
-                                        }}
-                                        onClick={() => handleResolve('approve')}
-                                        disabled={isProcessing}
-                                    >
-                                        {isProcessing ? (
-                                            <>
-                                                <Loader size={15} style={{ animation: 'spin 0.7s linear infinite' }} />
-                                                <span>Processing...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Check size={16} /> Approve & Exchange
-                                            </>
-                                        )}
-                                    </button>
+                                        }}>
+                                            <AlertCircle size={15} /> Target Group Full ({getCapacityInfo(selectedRequest).count} / {getCapacityInfo(selectedRequest).max})
+                                        </span>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className="admin-btn-primary"
+                                            style={{
+                                                height: '40px',
+                                                padding: '0 20px',
+                                                borderRadius: '10px',
+                                                fontSize: '13px',
+                                                fontWeight: 700,
+                                                background: 'var(--primary-color)',
+                                                color: '#FFFFFF',
+                                                border: 'none',
+                                                cursor: isProcessing ? 'not-allowed' : 'pointer',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: '6px'
+                                            }}
+                                            onClick={() => handleResolve('approve')}
+                                            disabled={isProcessing}
+                                        >
+                                            {isProcessing ? (
+                                                <>
+                                                    <Loader size={15} style={{ animation: 'spin 0.7s linear infinite' }} />
+                                                    <span>Processing...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Check size={16} /> Accept
+                                                </>
+                                            )}
+                                        </button>
+                                    )}
                                 </>
                             )}
                         </div>

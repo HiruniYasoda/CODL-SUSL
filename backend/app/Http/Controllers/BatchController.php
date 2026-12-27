@@ -340,6 +340,36 @@ class BatchController extends Controller
 
         $batch = Batch::where('course_id', $courseId)->findOrFail($batchId);
 
+        if ($batch->groupRecords()->count() === 0 && !empty($batch->groups)) {
+            $batch->syncGroupsTable((array) $batch->groups);
+        }
+
+        $groupRecords = $batch->groupRecords()->orderBy('id')->get();
+        $enrollments = \Illuminate\Support\Facades\DB::table('user_courses')
+            ->where('course_id', $courseId)
+            ->where(function ($q) use ($batch) {
+                $q->where('batch', $batch->name)->orWhereNull('batch');
+            })
+            ->select('user_id', 'group', 'group_id')
+            ->get();
+
+        $groupsWithCounts = $groupRecords->map(function (Group $group) use ($enrollments) {
+            $count = $enrollments->filter(function ($e) use ($group) {
+                return (int) $e->group_id === (int) $group->id || $e->group === $group->name;
+            })->unique('user_id')->count();
+
+            return [
+                'id' => $group->id,
+                'name' => $group->name,
+                'group_number' => $group->group_number,
+                'max_students' => $group->max_students,
+                'status' => $group->status,
+                'students_count' => $count,
+                'is_full' => $group->max_students !== null && $count >= (int) $group->max_students,
+            ];
+        });
+        $groupMap = $groupsWithCounts->keyBy(fn ($g) => mb_strtolower(trim($g['name'])));
+
         $requests = \App\Models\GroupExchangeRequest::where('course_id', $courseId)
             ->where(function ($q) use ($batch) {
                 $q->where('batch_id', $batch->id)
@@ -356,7 +386,7 @@ class BatchController extends Controller
             ->get()
             ->groupBy('user_id');
 
-        $requests->each(function ($req) use ($histories) {
+        $requests->each(function ($req) use ($histories, $groupMap) {
             $userHistory = $histories->get($req->user_id, collect());
             $req->exchange_history = $userHistory->map(function ($h) {
                 return [
@@ -369,10 +399,17 @@ class BatchController extends Controller
                     'text' => $h->created_at->format('Y-m-d') . " exchanged into group " . $h->to_group,
                 ];
             });
+
+            $targetKey = mb_strtolower(trim((string) $req->requested_group));
+            $targetMeta = $groupMap->get($targetKey);
+            $req->target_group_count = $targetMeta ? $targetMeta['students_count'] : 0;
+            $req->target_group_max = $targetMeta ? $targetMeta['max_students'] : null;
+            $req->target_group_full = $targetMeta ? $targetMeta['is_full'] : false;
         });
 
         return response()->json([
             'batch' => $batch,
+            'groups' => $groupsWithCounts->values(),
             'requests' => $requests,
         ]);
     }
@@ -404,6 +441,26 @@ class BatchController extends Controller
             $oldGroup = $exchangeRequest->current_group;
             $newGroup = $exchangeRequest->requested_group;
             $targetGroupRecord = Group::where('batch_id', $batch->id)->where('name', $newGroup)->first();
+
+            if ($targetGroupRecord && $targetGroupRecord->max_students !== null) {
+                $currentTargetCount = \Illuminate\Support\Facades\DB::table('user_courses')
+                    ->where('course_id', $courseId)
+                    ->where('user_id', '!=', $exchangeRequest->user_id)
+                    ->where(function ($q) use ($targetGroupRecord, $batch, $newGroup) {
+                        $q->where('group_id', $targetGroupRecord->id)
+                            ->orWhere(function ($q2) use ($batch, $newGroup) {
+                                $q2->where('batch', $batch->name)->where('group', $newGroup);
+                            });
+                    })
+                    ->distinct()
+                    ->count('user_id');
+
+                if ($currentTargetCount >= (int) $targetGroupRecord->max_students) {
+                    return response()->json([
+                        'message' => "Cannot approve exchange: {$newGroup} has already reached its maximum capacity ({$targetGroupRecord->max_students})."
+                    ], 422);
+                }
+            }
 
             $course->students()->updateExistingPivot($exchangeRequest->user_id, [
                 'group' => $newGroup,

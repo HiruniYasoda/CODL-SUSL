@@ -218,6 +218,37 @@ class BatchGroupWorkflowTest extends TestCase
             'to_group' => 'Group B',
             'method' => 'request_approval',
         ]);
+
+        // Capacity enforcement: set Group B max_students = 1 (already has student1)
+        $groupB->update(['max_students' => 1]);
+        $exchangeRes2 = $this->actingAs($student2, 'sanctum')
+            ->postJson("/api/student/courses/{$course->id}/exchange-group", [
+                'target_group' => 'Group B',
+                'reason' => 'Want full group',
+            ]);
+        $exchangeRes2->assertStatus(200);
+        $req2 = GroupExchangeRequest::where('user_id', $student2->id)->first();
+
+        $listReqRes = $this->actingAs($coordinator, 'sanctum')
+            ->getJson("/api/courses/{$course->id}/batches/{$batch->id}/group-requests");
+        $listReqRes->assertStatus(200);
+        $req2Payload = collect($listReqRes->json('requests'))->firstWhere('id', $req2->id);
+        $this->assertTrue((bool) ($req2Payload['target_group_full'] ?? false));
+
+        // Approval should be blocked with 422 when target group is at max capacity
+        $this->actingAs($coordinator, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/group-requests/{$req2->id}/resolve", [
+                'action' => 'approve',
+            ])
+            ->assertStatus(422);
+
+        // Declining a full-group request works cleanly
+        $this->actingAs($coordinator, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/group-requests/{$req2->id}/resolve", [
+                'action' => 'reject',
+                'comment' => 'Target group is full',
+            ])
+            ->assertStatus(200);
     }
 
     public function test_course_application_approval_assigns_group_and_group_id_on_enrollment(): void
