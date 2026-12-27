@@ -281,27 +281,31 @@ export const CourseDetails: React.FC = () => {
                 <div className="course-header-labels">
                     <span className="course-code-label">{course.code}</span>
                     <span className={`course-type-label ${course.type.toLowerCase()}`}>{course.type}</span>
-                    <div className="course-group-label-wrapper">
-                        <span>Group: {studentGroup || 'Unassigned'}</span>
-                        {pendingGroupRequest && (
-                            <span style={{ fontSize: '11px', background: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '8px', fontWeight: 700 }}>
-                                Requested: {pendingGroupRequest.requested_group} (Pending)
-                            </span>
-                        )}
-                        <button
-                            type="button"
-                            className="course-group-pencil-btn"
-                            title="Exchange between groups"
-                            onClick={() => {
-                                const defaultOther = availableGroups.find(g => g !== studentGroup) || '';
-                                setSelectedTargetGroup(pendingGroupRequest?.requested_group || defaultOther);
-                                setExchangeReason(pendingGroupRequest?.reason || '');
-                                setIsExchangeModalOpen(true);
-                            }}
-                        >
-                            <Pencil size={13} />
-                        </button>
-                    </div>
+                    {(availableGroups.length > 0 || Boolean(studentGroup)) && (
+                        <div className="course-group-label-wrapper">
+                            <span>Group: {studentGroup || 'Unassigned'}</span>
+                            {pendingGroupRequest && (
+                                <span style={{ fontSize: '11px', background: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '8px', fontWeight: 700 }}>
+                                    Requested: {pendingGroupRequest.requested_group} (Pending)
+                                </span>
+                            )}
+                            {availableGroups.filter(g => g !== studentGroup).length > 0 && (
+                                <button
+                                    type="button"
+                                    className="course-group-pencil-btn"
+                                    title="Exchange between groups"
+                                    onClick={() => {
+                                        const defaultOther = availableGroups.find(g => g !== studentGroup) || '';
+                                        setSelectedTargetGroup(pendingGroupRequest?.requested_group || defaultOther);
+                                        setExchangeReason(pendingGroupRequest?.reason || '');
+                                        setIsExchangeModalOpen(true);
+                                    }}
+                                >
+                                    <Pencil size={13} />
+                                </button>
+                            )}
+                        </div>
+                    )}
                 </div>
             </div>
 

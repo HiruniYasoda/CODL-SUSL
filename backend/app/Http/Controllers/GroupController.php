@@ -16,13 +16,25 @@ class GroupController extends Controller
 {
     private const ALLOWED_GROUP_MANAGER_ROLES = ['super_admin', 'admin', 'director', 'coordinator', 'secretary'];
 
-    private function authorizeGroupManager(Request $request): void
+    private function authorizeGroupManager(Request $request, $courseId = null): void
     {
         $user = $request->user();
         if (!$user || !in_array($user->role, self::ALLOWED_GROUP_MANAGER_ROLES, true)) {
             abort(response()->json([
                 'message' => 'Unauthorized. Only Course Coordinators, Course Secretaries, Directors, or Administrators can manage batch groups.'
             ], 403));
+        }
+
+        if ($courseId !== null && in_array($user->role, ['coordinator', 'secretary'], true)) {
+            $course = Course::find($courseId);
+            if ($course) {
+                $ownerColumn = $user->role === 'coordinator' ? 'coordinator_id' : 'secretary_id';
+                if ($course->{$ownerColumn} !== null && (int) $course->{$ownerColumn} !== (int) $user->id) {
+                    abort(response()->json([
+                        'message' => 'Unauthorized. You are not assigned to manage groups for this course.'
+                    ], 403));
+                }
+            }
         }
     }
 
@@ -62,7 +74,7 @@ class GroupController extends Controller
      */
     public function store(Request $request, $courseId, $batchId)
     {
-        $this->authorizeGroupManager($request);
+        $this->authorizeGroupManager($request, $courseId);
 
         $batch = Batch::where('course_id', $courseId)->findOrFail($batchId);
 
@@ -127,7 +139,7 @@ class GroupController extends Controller
      */
     public function update(Request $request, $courseId, $batchId, $groupId)
     {
-        $this->authorizeGroupManager($request);
+        $this->authorizeGroupManager($request, $courseId);
 
         $batch = Batch::where('course_id', $courseId)->findOrFail($batchId);
         $group = Group::where('batch_id', $batch->id)->where('course_id', $courseId)->findOrFail($groupId);
@@ -231,7 +243,7 @@ class GroupController extends Controller
      */
     public function destroy(Request $request, $courseId, $batchId, $groupId)
     {
-        $this->authorizeGroupManager($request);
+        $this->authorizeGroupManager($request, $courseId);
 
         $batch = Batch::where('course_id', $courseId)->findOrFail($batchId);
         $group = Group::where('batch_id', $batch->id)->where('course_id', $courseId)->findOrFail($groupId);

@@ -248,10 +248,21 @@ class UserController extends Controller
 
         $targetGroup = trim($validated['target_group']);
 
+        if ($enrollment->group && strcasecmp(trim((string) $enrollment->group), $targetGroup) === 0) {
+            return response()->json(['message' => "You are already assigned to {$targetGroup}."], 422);
+        }
+
         if ($batch && !empty($batch->groups)) {
             $allowedGroups = is_array($batch->groups) ? $batch->groups : json_decode($batch->groups, true);
             if (!in_array($targetGroup, (array)$allowedGroups)) {
                 return response()->json(['message' => "Group '{$targetGroup}' does not exist for {$batchName}."], 422);
+            }
+        }
+
+        if ($batch) {
+            $targetGroupRecord = \App\Models\Group::where('batch_id', $batch->id)->where('name', $targetGroup)->first();
+            if ($targetGroupRecord && strcasecmp((string) $targetGroupRecord->status, 'Close') === 0) {
+                return response()->json(['message' => "Cannot request exchange to {$targetGroup}: this group is currently closed."], 422);
             }
         }
 

@@ -415,4 +415,49 @@ class BatchGroupWorkflowTest extends TestCase
             'group' => 'Group B',
         ]);
     }
+
+    public function test_director_cross_course_isolation_and_student_exchange_guards(): void
+    {
+        $director = User::factory()->create(['role' => 'director']);
+        $assignedCoordinator = User::factory()->create(['role' => 'coordinator']);
+        $otherCoordinator = User::factory()->create(['role' => 'coordinator']);
+        $otherSecretary = User::factory()->create(['role' => 'secretary']);
+        $student = User::factory()->create(['role' => 'student', 'student_number' => '26CODL0105']);
+
+        [$course, $batch] = $this->createCourseWithBatch();
+        $course->update(['coordinator_id' => $assignedCoordinator->id, 'secretary_id' => $assignedCoordinator->id]);
+        $course->students()->attach($student->id, ['batch' => 'Batch 01']);
+
+        // Unassigned coordinator & secretary from other courses are blocked (403)
+        foreach ([$otherCoordinator, $otherSecretary] as $outsider) {
+            $this->actingAs($outsider, 'sanctum')
+                ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/create", ['name' => 'Group Z'])
+                ->assertStatus(403);
+
+            $this->actingAs($outsider, 'sanctum')
+                ->putJson("/api/courses/{$course->id}/students/{$student->id}/group", ['group' => 'Group A'])
+                ->assertStatus(403);
+        }
+
+        // Director can manage groups on any course, assign students, and resolve exchange requests
+        $this->actingAs($director, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/create", ['name' => 'Group A', 'status' => 'Active'])
+            ->assertStatus(201);
+        $this->actingAs($director, 'sanctum')
+            ->postJson("/api/courses/{$course->id}/batches/{$batch->id}/groups/create", ['name' => 'Closed Group', 'status' => 'Close'])
+            ->assertStatus(201);
+
+        $this->actingAs($director, 'sanctum')
+            ->putJson("/api/courses/{$course->id}/students/{$student->id}/group", ['group' => 'Group A'])
+            ->assertStatus(200);
+
+        // Student cannot request exchange to same group (422) or closed group (422)
+        $this->actingAs($student, 'sanctum')
+            ->postJson("/api/student/courses/{$course->id}/exchange-group", ['target_group' => 'Group A'])
+            ->assertStatus(422);
+
+        $this->actingAs($student, 'sanctum')
+            ->postJson("/api/student/courses/{$course->id}/exchange-group", ['target_group' => 'Closed Group'])
+            ->assertStatus(422);
+    }
 }

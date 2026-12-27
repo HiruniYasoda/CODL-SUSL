@@ -1621,6 +1621,21 @@ export const ManageCourse: React.FC = () => {
     });
 
     const handleUpdateStudentGroup = async (studentId: string, group: string | null) => {
+        if (group && selectedBatchObj) {
+            const targetRec = selectedBatchObj.groupRecords?.find(gr => gr.name === group);
+            if (targetRec?.max_students) {
+                const targetStudent = enrolledStudents.find(s => s.id === studentId);
+                if (targetStudent?.group !== group) {
+                    const currentCount = enrolledStudents.filter(
+                        s => (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase()) && s.group === group
+                    ).length;
+                    if (currentCount >= targetRec.max_students) {
+                        toast.error(`${group} has reached maximum capacity (${currentCount}/${targetRec.max_students}).`);
+                        return;
+                    }
+                }
+            }
+        }
         try {
             // Optimistic update
             setEnrolledStudents(prev => prev.map(s => s.id === studentId ? { ...s, group } : s));
@@ -1752,6 +1767,22 @@ export const ManageCourse: React.FC = () => {
     const handleBulkRegistryGroupExchange = async () => {
         if (!selectedBatchObj?.id || selectedRegistryStudentIds.length === 0) return;
         const targetGroup = bulkRegistryTargetGroup || null;
+        if (targetGroup) {
+            const targetRec = selectedBatchObj.groupRecords?.find(gr => gr.name === targetGroup);
+            if (targetRec?.max_students) {
+                const currentInTarget = enrolledStudents.filter(
+                    s => (!selectedBatch || s.batch?.trim().toLowerCase() === selectedBatch.trim().toLowerCase()) && s.group === targetGroup
+                ).length;
+                const incomingNewCount = enrolledStudents.filter(
+                    s => selectedRegistryStudentIds.includes(s.id) && s.group !== targetGroup
+                ).length;
+                const remaining = targetRec.max_students - currentInTarget;
+                if (incomingNewCount > remaining) {
+                    toast.error(`${targetGroup} only has ${Math.max(remaining, 0)} remaining slot(s) out of ${targetRec.max_students}.`);
+                    return;
+                }
+            }
+        }
         try {
             setIsBulkExchangingGroups(true);
             const batchStudents = enrolledStudents.filter(

@@ -231,6 +231,12 @@ class CourseController extends Controller
         ]);
 
         $course = Course::findOrFail($id);
+        if (in_array($user->role, ['coordinator', 'secretary'], true)) {
+            $ownerColumn = $user->role === 'coordinator' ? 'coordinator_id' : 'secretary_id';
+            if ($course->{$ownerColumn} !== null && (int) $course->{$ownerColumn} !== (int) $user->id) {
+                return response()->json(['message' => 'Unauthorized. You are not assigned to manage students for this course.'], 403);
+            }
+        }
         $result = $this->courseService->updateStudentGroup(
             $course,
             $studentId,
